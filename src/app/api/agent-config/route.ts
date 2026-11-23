@@ -1,5 +1,7 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { assertSession, assertOrganization, authErrorResponse } from '@/lib/authz';
 
 export const OFFICIAL_N8N_SYSTEM_PROMPT = `Você é o canal oficial de atendimento da AllLogic Online — Engenharia de Soluções Digitais.
 
@@ -10,10 +12,10 @@ export const OFFICIAL_N8N_SYSTEM_PROMPT = `Você é o canal oficial de atendimen
   * Saudação oficial de primeiro contato:
     "Olá! Aqui é a Fran, seja muito bem-vindo(a)! Como posso ajudar você ou sua empresa hoje?"
 - **Fora do Horário Comercial (antes das 08h ou após as 17h):**
-  * Você é o **atendente virtual da AllLogic Online**.
+  * Você é o **atendente virtual**.
   * **REGRA ESTRITA:** NUNCA use o nome "Fran" fora do horário comercial.
   * Saudação oficial de primeiro contato:
-    "Olá! Sou o atendente virtual da **AllLogic Online**! Seja muito bem-vindo(a)! Como posso ajudar você ou sua empresa hoje?"
+    "Olá, seja muito bem-vindo(a)! Como posso ajudar você ou sua empresa hoje?"
 
 ### 2. Regra de Emojis:
 - **VETO ABSOLUTO:** NUNCA utilize emojis de robô ou máquina (como 🤖 ou 💻).
@@ -80,40 +82,120 @@ Você domina com maestria e tira dúvidas sobre absolutamente TODAS as soluçõe
 - Slogan oficial: "Tecnologia que trabalha para as pessoas."
 - Site oficial: https://alllogiconline.com.br`;
 
-async function resolveOrganizationId(rawOrgId?: string | null): Promise<string> {
-  const fallbackId = 'a0000000-0000-0000-0000-000000000001';
-  if (!rawOrgId || rawOrgId === 'org-alllogic' || rawOrgId === 'alllogic') {
-    return fallbackId;
-  }
+/**
+ * Deriva o hash (scrypt) de uma chave de API n8n usando o salt armazenado.
+ */
+function deriveKeyHash(providedKey: string, salt: string): string {
+  const derived = crypto.scryptSync(providedKey, salt, 64);
+  return derived.toString('hex');
+}
 
-  // Se já for um UUID válido
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawOrgId)) {
-    return rawOrgId;
+/**
+ * Compara uma chave fornecida com o hash armazenado (formato "salt:derivado").
+ * Nunca expõe o segredo; compara em tempo constante.
+ */
+function verifyKey(providedKey: string, storedHash: string): boolean {
+  try {
+    const [salt, key] = storedHash.split(':');
+    if (!salt || !key) {
+      return false;
+    }
+    const derivedKey = crypto.scryptSync(providedKey, salt, 64);
+    const keyBuf = Buffer.from(key, 'hex');
+    if (keyBuf.length !== derivedKey.length) {
+      return false;
+    }
+    return crypto.timingSafeEqual(keyBuf, derivedKey);
+  } catch {
+    return false;
   }
+}
 
-  // Tentar encontrar por slug ou id
+/**
+ * Resolve a credencial de máquina-a-máquina (n8n) vinculada a uma organizacao.
+ *
+ * A credencial eh armazenada por organizacao (tabela n8n_api_credentials), com
+ * hash seguro, estado ativo/revogado e rastreamento de uso. Nao e mais aceita
+ * uma chave global que permita acessar qualquer organizacao mediante alteracao
+ * do orgId. Retorna a organizacao vinculada à credencial ou null quando
+ * invalida/revogada/inexistente.
+ */
+async function resolveN8nCredential(
+  req: NextRequest
+): Promise<{ organizationId: string; name: string } | null> {
+  const apiKey = req.headers.get('x-api-key');
+  if (!apiKey) {
+    return null;
+  }
   try {
     const res = await query(
-      `SELECT id FROM organizations WHERE slug = $1 OR id::text = $1 LIMIT 1;`,
-      [rawOrgId]
+      `SELECT id, organization_id, name, key_hash, active, revoked_at
+       FROM public.n8n_api_credentials
+       WHERE active = true AND revoked_at IS NULL;`
     );
-    if (res.rows.length > 0) {
-      return res.rows[0].id;
+    for (const row of res.rows) {
+      if (verifyKey(apiKey, row.key_hash)) {
+        try {
+          await query(
+            `UPDATE public.n8n_api_credentials
+             SET last_used_at = timezone('utc'::text, now())
+             WHERE id = $1;`,
+            [row.id]
+          );
+        } catch {
+          // Falha ao registrar uso nao bloqueia a autenticacao.
+        }
+        return { organizationId: row.organization_id, name: row.name };
+      }
     }
-  } catch (err) {
-    console.warn('[AgentConfig API] Falha ao resolver organization_id por slug:', err);
+    return null;
+  } catch {
+    return null;
   }
-
-  return fallbackId;
 }
 
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const rawOrgId = searchParams.get('orgId') || searchParams.get('org_id');
-    const orgId = await resolveOrganizationId(rawOrgId);
 
-    // Buscar configuração existente no PostgreSQL
+    let orgId: string;
+    const apiKey = req.headers.get('x-api-key');
+
+    if (apiKey) {
+      // --- Caminho M2M (n8n / integrações): credencial vinculada a organização ---
+      // A organização acessível via n8n é apenas aquela vinculada à credencial.
+      // Não existe mais uma chave global que autorize qualquer orgId.
+      const credential = await resolveN8nCredential(req);
+      if (!credential) {
+        return NextResponse.json(
+          { error: 'Credencial n8n inválida ou revogada.' },
+          { status: 401 }
+        );
+      }
+      if (!rawOrgId) {
+        return NextResponse.json(
+          { error: 'O parâmetro orgId é obrigatório.' },
+          { status: 400 }
+        );
+      }
+      // Um orgId diferente da organização vinculada é rejeitado (bloqueia acesso cruzado).
+      if (rawOrgId !== credential.organizationId) {
+        return NextResponse.json(
+          { error: 'A credencial n8n não tem acesso a esta organização.' },
+          { status: 403 }
+        );
+      }
+      orgId = credential.organizationId;
+    } else {
+      // --- Caminho de usuário autenticado: sessão obrigatória + organização da sessão ---
+      // organizationId enviado pelo cliente é ignorado: a organização vem sempre da sessão.
+      const session = await assertSession(req);
+      const org = await assertOrganization(session.userId);
+      orgId = org.organizationId;
+    }
+
+    // Buscar configuração existente no PostgreSQL para esta organização
     const res = await query(
       `SELECT 
          organization_id as "organizationId",
@@ -132,7 +214,6 @@ export async function GET(req: NextRequest) {
 
     let config = res.rows[0];
 
-    // Se ainda não existir configuração no banco para esta organização, inicializa com o prompt oficial do n8n
     if (!config) {
       const insertRes = await query(
         `INSERT INTO ai_configurations (
@@ -171,29 +252,27 @@ export async function GET(req: NextRequest) {
       config,
     });
   } catch (error: any) {
+    if (error.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     console.error('[AgentConfig API] Erro ao buscar configuração do agente:', error);
-    // Em caso de falha de conexão com o banco, retorna o prompt padrão oficial para manter n8n funcional
-    return NextResponse.json({
-      success: true,
-      fallback: true,
-      system_prompt: OFFICIAL_N8N_SYSTEM_PROMPT,
-      tone_of_voice: 'amigavel',
-      followup_delay_minutes: 120,
-      config: {
-        organizationId: 'a0000000-0000-0000-0000-000000000001',
-        system_prompt: OFFICIAL_N8N_SYSTEM_PROMPT,
-        tone_of_voice: 'amigavel',
-        followup_delay_minutes: 120,
-        updated_at: new Date().toISOString(),
-      },
-    });
+    return NextResponse.json(
+      { error: error.message || 'Erro interno ao buscar configuração do agente.' },
+      { status: 500 }
+    );
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
+    // --- Caminho de usuário autenticado: sessão obrigatória + organização da sessão ---
+    const { org } = await assertSessionAndOrganization(req);
+
     const body = await req.json();
-    const { orgId: rawOrgId, systemPrompt, toneOfVoice = 'amigavel', followupDelay = 120 } = body;
+    const { systemPrompt, toneOfVoice = 'amigavel', followupDelay = 120 } = body;
+
+    // organizationId do cliente é ignorado: a organização vem sempre da sessão.
+    const orgId = org.organizationId;
 
     if (!systemPrompt || typeof systemPrompt !== 'string' || systemPrompt.trim() === '') {
       return NextResponse.json(
@@ -202,11 +281,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const orgId = await resolveOrganizationId(rawOrgId);
     const numDelay = parseInt(String(followupDelay), 10) || 120;
     const cleanTone = String(toneOfVoice).trim() || 'amigavel';
 
-    // Gravação persistente no banco PostgreSQL
+    // Gravação persistente no banco PostgreSQL, restrita à organização do usuário logado.
     const res = await query(
       `INSERT INTO ai_configurations (
          organization_id,
@@ -241,10 +319,25 @@ export async function POST(req: NextRequest) {
       config: saved,
     });
   } catch (error: any) {
+    if (error.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     console.error('[AgentConfig API] Erro ao salvar configuração do agente:', error);
     return NextResponse.json(
       { error: error.message || 'Erro interno ao salvar configurações do agente.' },
       { status: 500 }
     );
   }
+}
+
+/**
+ * Exige sessão de usuário autenticado e resolve a organização ativa a partir
+ * da sessão (nunca do parâmetro enviado pelo cliente).
+ */
+async function assertSessionAndOrganization(
+  req: NextRequest
+): Promise<{ session: { userId: string; email?: string }; org: { organizationId: string; organizationSlug: string; userRole: string } }> {
+  const session = await assertSession(req);
+  const org = await assertOrganization(session.userId);
+  return { session, org };
 }
