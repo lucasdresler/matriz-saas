@@ -200,3 +200,13 @@ Um fixture hexadecimal antigo, diferente dos valores privados atuais, estava har
 - `PARTNERS_FINANCIAL_V2_ENABLED` permanece ausente. Não houve comunicação com Asaas, transação financeira ou alteração de produção.
 - O hash administrativo do cPanel e a conta sintética de afiliado permanecem pendentes: a ferramenta bloqueou a operação de gravação antes de executá-la. O backup SQLite consistente pré-teste está em `/home2/alllogiconline/backups/partners-homologacao-before-synthetic-affiliate-20261219.sqlite`.
 - Próxima etapa: resolver a configuração administrativa por procedimento autorizado no cPanel, criar a conta sintética sem disparar e-mail real e validar login dos dois painéis; só depois configurar cron e teste controlado de e-mail.
+
+## Revalidação de produção — 20/12/2026
+
+- O release foi reconciliado sobre o `origin/main` atual, sem force-push, e publicado na branch `release/hub-partners-20261220`.
+- TypeScript passou; Vitest: 37 arquivos aprovados, 3 ignorados; 334 testes aprovados, 9 ignorados; build Docker de produção concluído.
+- A VPS de produção do Hub é `136.248.113.145` (host `ofertaia`), container `matriz-saas`, hostname público já configurado como `hub.alllogiconline.com.br`. O container permaneceu intacto nesta etapa.
+- Repositório remoto de produção em `/home/dresler/matriz-saas` está divergente e contém alterações locais em `docker-compose.yml` e arquivos de backup não rastreados. Não sincronizar via `git pull`, `reset` ou `deploy-vps.sh` sem reconciliação específica.
+- `.env.production` no servidor está em modo `0600`. Não contém `AUTH_SECRET`, `SCHEDULER_DATABASE_URL` nem as variáveis `ALLLOGIC_PARTNERS_*`; contém as credenciais Asaas. O container atual recebe `DATABASE_URL` e `EVOLUTION_API_KEY` pelo Compose, não pelo `.env.production`.
+- O release exige `AUTH_SECRET` e `SCHEDULER_DATABASE_URL` explícitos. A configuração atual depende de fallback de autenticação no código legado; substituir por segredo forte invalida sessões existentes. Preparar a configuração e comunicar a janela de reautenticação antes de recriar `matriz-saas`.
+- `PARTNERS_FINANCIAL_V2_ENABLED` deve continuar ausente/false até a homologação ponta a ponta e ativação formal.
