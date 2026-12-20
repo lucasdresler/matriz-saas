@@ -2,33 +2,21 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { ensureAgendaTables } from '@/lib/agenda-db';
 import { getSchedulerPool } from '@/lib/scheduler-sync';
-
-async function resolveOrganizationId(rawOrgId: string | null) {
-  if (!rawOrgId) {
-    const orgRes = await query('SELECT id FROM organizations LIMIT 1;');
-    return orgRes.rows[0]?.id;
-  }
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawOrgId)) {
-    return rawOrgId;
-  }
-  const orgRes = await query(
-    'SELECT id FROM organizations WHERE slug = $1 OR id::text = $1 LIMIT 1;',
-    [rawOrgId]
-  );
-  return orgRes.rows[0]?.id;
-}
+import {
+  assertSessionAndOrganization,
+  authErrorResponse,
+  extractOrgIdFromQuery,
+} from '@/lib/authz';
 
 export async function GET(req: NextRequest) {
   try {
+    const { org } = await assertSessionAndOrganization(
+      req,
+      extractOrgIdFromQuery(new URL(req.url))
+    );
     await ensureAgendaTables();
 
-    const { searchParams } = new URL(req.url);
-    const rawOrgId = searchParams.get('orgId') || searchParams.get('org_id');
-    const orgId = await resolveOrganizationId(rawOrgId);
-
-    if (!orgId) {
-      return NextResponse.json({ error: 'Organização não encontrada' }, { status: 404 });
-    }
+    const orgId = org.organizationId;
 
     // 1. Configurações da organização
     const orgRes = await query(
@@ -219,6 +207,9 @@ export async function GET(req: NextRequest) {
       clients,
     });
   } catch (error: any) {
+    if (error.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     console.error('[Agenda Overview API] Erro ao carregar dados:', error);
     return NextResponse.json({ error: error.message || 'Erro interno' }, { status: 500 });
   }

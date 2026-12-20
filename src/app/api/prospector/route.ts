@@ -1,8 +1,13 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { execFile } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { query } from '@/lib/db';
+import {
+  assertSessionAndOrganization,
+  authErrorResponse,
+  extractOrgIdFromBody,
+} from '@/lib/authz';
 
 interface RawProspectorLead {
   Nome: string;
@@ -36,7 +41,7 @@ const APPOINTMENT_KEYWORDS = [
  */
 function formatCityName(raw: string): string {
   if (!raw) return '';
-  let cleaned = raw.trim().replace(/,\s*brasil$/i, '');
+  const cleaned = raw.trim().replace(/,\s*brasil$/i, '');
   const lowerPrepositions = new Set(['de', 'da', 'do', 'das', 'dos', 'em', 'e']);
   const stateAbbreviations = new Set([
     'ac', 'al', 'ap', 'am', 'ba', 'ce', 'df', 'es', 'go', 'ma',
@@ -391,7 +396,7 @@ async function fetchFallbackLeads(
   return validNew;
 }
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const {
@@ -399,14 +404,24 @@ export async function POST(request: Request) {
       cidade,
       limite = 15,
       semSite = false,
-      orgId = 'org-alllogic',
       clientExcludedPhones = [],
       clientExcludedNames = []
     } = body;
 
-    if (!nicho || !cidade) {
+    const { org } = await assertSessionAndOrganization(request, extractOrgIdFromBody(body));
+    const targetOrgId = org.organizationId;
+    const orgId = targetOrgId;
+
+    if (typeof nicho !== 'string' || typeof cidade !== 'string' || !nicho.trim() || !cidade.trim()) {
       return NextResponse.json(
         { error: 'Nicho e Cidade são campos obrigatórios para prospecção.' },
+        { status: 400 }
+      );
+    }
+
+    if (nicho.trim().length > 120 || cidade.trim().length > 120) {
+      return NextResponse.json(
+        { error: 'Nicho ou Cidade excedem o limite máximo de caracteres.' },
         { status: 400 }
       );
     }
@@ -417,11 +432,7 @@ export async function POST(request: Request) {
     const excludePhones = new Set<string>();
     const excludeNames = new Set<string>();
 
-    let targetOrgId = 'a0000000-0000-0000-0000-000000000001';
     try {
-      const orgRes = await query('SELECT id FROM organizations LIMIT 1;');
-      if (orgRes.rows[0]?.id) targetOrgId = orgRes.rows[0].id;
-
       const existingLeadsRes = await query(
         `SELECT name, phone FROM leads WHERE organization_id = $1;`,
         [targetOrgId]
@@ -618,9 +629,12 @@ export async function POST(request: Request) {
       jsonPath: ''
     });
 
-  } catch (error: any) {
+  } catch (error: unknown) {
+    if ((error as { name?: string })?.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     return NextResponse.json(
-      { error: `Erro interno no servidor: ${error.message}` },
+      { error: `Erro interno no servidor: ${error instanceof Error ? error.message : 'Erro desconhecido'}` },
       { status: 500 }
     );
   }

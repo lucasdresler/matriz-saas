@@ -1,0 +1,12 @@
+process.env.AUTH_SECRET = 'test-secret-key-for-testing-only';
+process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/test';
+process.env.SCHEDULER_DATABASE_URL = 'postgresql://test:test@localhost:5432/test_scheduler';
+process.env.ASAAS_API_KEY = 'test-asaas-key';
+process.env.ASAAS_WEBHOOK_TOKEN = 'test-webhook-token';
+process.env.API_SECRET_KEY = 'test-api-secret-key';
+process.env.WHM_API_TOKEN = 'test-whm-token';
+process.env.WHM_HOST = 'localhost';
+process.env.WHM_PORT = '2087';
+process.env.WHM_USER = 'test-user';
+process.env.EVOLUTION_API_KEY = 'test-evolution-key';
+process.env.HUB_WEBHOOK_SECRET = 'test-hub-secret';

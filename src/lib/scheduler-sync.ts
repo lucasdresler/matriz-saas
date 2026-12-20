@@ -1,12 +1,11 @@
 import { Pool } from 'pg';
+import { requireEnv } from '@/lib/env';
 
 let schedulerPool: Pool | null = null;
 
 export function getSchedulerPool(): Pool {
   if (!schedulerPool) {
-    const rawUrl = process.env.DATABASE_URL || 'postgresql://matriz_admin:REDACTED_SECRET@postgres:5432/matriz_db?schema=public';
-    // Troca o banco matriz_db por alllogic_scheduler no mesmo host/porta/credenciais
-    const schedulerUrl = process.env.SCHEDULER_DATABASE_URL || rawUrl.replace('/matriz_db', '/alllogic_scheduler');
+    const schedulerUrl = requireEnv('SCHEDULER_DATABASE_URL');
     schedulerPool = new Pool({
       connectionString: schedulerUrl,
       max: 5,

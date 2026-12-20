@@ -115,8 +115,17 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const userRes = await query(
+      `SELECT id, role FROM auth.users WHERE id = $1 LIMIT 1;`,
+      [user.userId]
+    );
+    const dbUser = userRes.rows[0];
+    if (!dbUser) {
+      return NextResponse.json({ error: 'Sessão inválida.' }, { status: 401 });
+    }
+
     await ensureAgendaTables();
-    const isSuperAdmin = user.role === 'super_admin';
+    const isSuperAdmin = dbUser.role === 'super_admin';
     const organizationsRes = isSuperAdmin
       ? await query(
           `SELECT o.id, o.name, o.slug, o.category, o.plan, o.whatsapp_phone,
@@ -140,7 +149,7 @@ export async function GET(request: NextRequest) {
           [user.userId]
         );
 
-    const organizations = organizationsRes.rows.map((row) => ({
+    const organizations = organizationsRes.rows.map((row: any) => ({
       id: row.id as string,
       name: row.name as string,
       slug: row.slug as string,

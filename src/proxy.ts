@@ -1,7 +1,15 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { optionalEnv, requireEnv } from '@/lib/env';
 const SESSION_COOKIE_NAME = 'agillex_session';
-const AUTH_SECRET = process.env.AUTH_SECRET || 'AllLogicAgillexHubSecretKey2026MasterKey!';
+const AUTH_SECRET = requireEnv('AUTH_SECRET');
+
+function secureCompare(received: string, expected: string): boolean {
+  const a = crypto.createHash('sha256').update(received, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  return crypto.timingSafeEqual(a, b);
+}
 
 type SessionPayload = {
   userId?: string;
@@ -65,7 +73,8 @@ export async function proxy(req: NextRequest) {
         return NextResponse.redirect(destination);
       }
 
-      const redirectPath = req.nextUrl.searchParams.get('redirect') || '/';
+      const rawRedirect = req.nextUrl.searchParams.get('redirect') || '/';
+      const redirectPath = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
       return NextResponse.redirect(new URL(redirectPath, req.url));
     }
     return NextResponse.next();
@@ -85,15 +94,21 @@ export async function proxy(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // 3. Autenticação por x-api-key para integrações internas (n8n, Evolution, Agentes)
-  const apiKey = req.headers.get('x-api-key');
-  if (apiKey && apiKey === (process.env.API_SECRET_KEY || 'REDACTED_SECRET')) {
-    return NextResponse.next();
-  }
-
-  // 4. Permitir GET /api/agent-config para sincronização do n8n / Agentes
-  if (pathname === '/api/agent-config' && req.method === 'GET') {
-    return NextResponse.next();
+  // 3. Autenticação por x-api-key restrita aos endpoints M2M (n8n / Agentes)
+  // Nunca concede bypass para rotas administrativas ou de painel.
+  const isM2MAgentEndpoint =
+    (pathname === '/api/agent-config' || pathname === '/api/ai-brain') &&
+    req.method === 'GET';
+  if (isM2MAgentEndpoint) {
+    const apiKey = req.headers.get('x-api-key');
+    const configuredApiKey = optionalEnv('API_SECRET_KEY');
+    if (apiKey && configuredApiKey && secureCompare(apiKey, configuredApiKey)) {
+      return NextResponse.next();
+    }
+    if (apiKey) {
+      // A própria rota valida credenciais granulares na tabela n8n_api_credentials.
+      return NextResponse.next();
+    }
   }
 
   // 3. Verificar cookie de sessão para rotas protegidas
@@ -191,8 +206,10 @@ export async function proxy(req: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * Aplica o middleware em todas as rotas exceto arquivos estáticos
+     * Aplica o middleware em todas as rotas exceto arquivos estaticos
      */
     '/((?!_next/static|_next/image|favicon.ico).*)',
   ],
 };
+
+export default proxy;

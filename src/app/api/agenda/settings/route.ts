@@ -2,10 +2,24 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { ensureAgendaTables } from '@/lib/agenda-db';
 import { syncOrganizationToScheduler } from '@/lib/scheduler-sync';
+import {
+  assertSessionAndOrganization,
+  authErrorResponse,
+  extractOrgIdFromBody,
+} from '@/lib/authz';
 
 function cleanStr(val: any, fallback = ''): string {
   if (val === null || val === undefined) return fallback;
   return String(val).trim();
+}
+
+function cleanSafeImageUrl(val: any): string {
+  const s = cleanStr(val);
+  if (!s) return '';
+  if (s.startsWith('/') || /^https?:\/\//i.test(s)) {
+    return s;
+  }
+  return '';
 }
 
 function cleanNum(val: any, fallback = 0): number {
@@ -20,14 +34,11 @@ function cleanBool(val: any): boolean {
 
 export async function POST(req: NextRequest) {
   try {
-    await ensureAgendaTables();
     const body = await req.json();
+    const { org } = await assertSessionAndOrganization(req, extractOrgIdFromBody(body));
+    await ensureAgendaTables();
 
-    let orgId = body.organizationId;
-    if (!orgId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)) {
-      const orgRes = await query('SELECT id, slug, name FROM organizations LIMIT 1;');
-      orgId = orgRes.rows[0]?.id;
-    }
+    const orgId = org.organizationId;
 
     const cleanName = cleanStr(body.name);
     const cleanResponsible = cleanStr(body.responsibleName);
@@ -50,8 +61,8 @@ export async function POST(req: NextRequest) {
     const cleanBrandColor = cleanStr(body.brandColor) || '#2563EB';
     const cleanSecondaryColor = cleanStr(body.secondaryColor) || '#E5C78B';
     const cleanBgColor = cleanStr(body.bgColor) || '#F6F1E8';
-    const cleanLogoUrl = cleanStr(body.logoUrl);
-    const cleanBannerUrl = cleanStr(body.bannerUrl);
+    const cleanLogoUrl = cleanSafeImageUrl(body.logoUrl);
+    const cleanBannerUrl = cleanSafeImageUrl(body.bannerUrl);
     const cleanBio = cleanStr(body.bio);
     const cleanOpeningTime = cleanStr(body.openingTime) || '09:00';
     const cleanClosingTime = cleanStr(body.closingTime) || '19:00';
@@ -204,6 +215,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
+    if (error.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     console.error('[Agenda Settings API] Erro:', error);
     return NextResponse.json({ error: error.message || 'Erro interno' }, { status: 500 });
   }

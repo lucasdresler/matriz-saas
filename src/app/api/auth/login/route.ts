@@ -1,26 +1,51 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { verifyPassword, signSessionToken, SESSION_COOKIE_NAME, hashPassword } from '@/lib/auth';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
+import crypto from 'crypto';
+
+function secureEquals(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { email, password, rememberMe = true } = body;
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       return NextResponse.json(
         { error: 'E-mail e senha são obrigatórios' },
         { status: 400 }
       );
     }
 
+    if (email.length > 255 || password.length > 256) {
+      return NextResponse.json(
+        { error: 'Credenciais inválidas' },
+        { status: 400 }
+      );
+    }
+
     const cleanEmail = email.trim().toLowerCase();
+    const clientIp = req.headers ? getClientIp(req.headers) : 'local';
+    if (clientIp !== 'local') {
+      const rate = checkRateLimit(`login:${clientIp}:${cleanEmail}`, 20, 15 * 60 * 1000);
+      if (!rate.allowed) {
+        return NextResponse.json(
+          { error: 'Muitas tentativas de login. Aguarde alguns minutos e tente novamente.' },
+          { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+        );
+      }
+    }
 
     // 1. Buscar usuário no banco de dados
     let userRow: any = null;
     try {
       const res = await query(
-        'SELECT id, email, password_hash, name, role FROM auth.users WHERE LOWER(email) = $1 LIMIT 1;',
+        'SELECT id, email, password_hash, name, role, must_change_password FROM auth.users WHERE LOWER(email) = $1 LIMIT 1;',
         [cleanEmail]
       );
       if (res.rows.length > 0) {
@@ -32,51 +57,54 @@ export async function POST(req: NextRequest) {
 
     let isValid = false;
     let userData = {
-      id: userRow?.id || 'a0000000-0000-0000-0000-000000000001',
+      id: userRow?.id || null,
       email: cleanEmail,
-      name: userRow?.name || 'Administrador',
-      role: userRow?.role || 'admin',
+      name: userRow?.name || 'Usuário',
+      role: userRow?.role || 'member',
+      mustChangePassword: Boolean(userRow?.must_change_password),
     };
 
     if (userRow && userRow.password_hash) {
       isValid = verifyPassword(password, userRow.password_hash);
     }
 
-    // 2. Fallback de Administrador Master se o banco estiver vazio ou credenciais master
-    const masterEmail = (process.env.ADMIN_EMAIL || 'lucasdresler@live.com').toLowerCase();
-    const masterPass = process.env.ADMIN_PASSWORD || 'AllLogic2026!';
+    // 2. Administrador master configurado exclusivamente via variáveis de ambiente.
+    // Não existem credenciais master hardcoded nem fallbacks previsíveis.
+    const masterEmail = process.env.ADMIN_EMAIL;
+    const masterPass = process.env.ADMIN_PASSWORD;
 
-    if (!isValid && cleanEmail === masterEmail && password === masterPass) {
+    if (
+      !isValid &&
+      masterEmail &&
+      masterPass &&
+      cleanEmail === masterEmail.toLowerCase() &&
+      secureEquals(password, masterPass)
+    ) {
       isValid = true;
+      const masterId = userRow?.id || crypto.randomUUID();
       userData = {
-        id: 'a0000000-0000-0000-0000-000000000001',
-        email: masterEmail,
-        name: 'Lucas Dresler',
+        id: masterId,
+        email: masterEmail.toLowerCase(),
+        name: userRow?.name || 'Administrador Master',
         role: 'super_admin',
+        mustChangePassword: false,
       };
 
-      // Grava ou atualiza no banco auth.users para garantir persistência
+      // Garante persistência do master admin no banco para logins posteriores
       try {
         const hashed = hashPassword(masterPass);
-        await query(`
+        const upsertRes = await query(`
           INSERT INTO auth.users (id, email, password_hash, name, role, updated_at)
           VALUES ($1, $2, $3, $4, $5, NOW())
-          ON CONFLICT (email) DO UPDATE SET password_hash = $3, updated_at = NOW();
-        `, [userData.id, masterEmail, hashed, userData.name, userData.role]);
+          ON CONFLICT (email) DO UPDATE SET password_hash = $3, name = $4, role = $5, updated_at = NOW()
+          RETURNING id;
+        `, [masterId, masterEmail.toLowerCase(), hashed, userData.name, userData.role]);
+        if (upsertRes.rows[0]?.id) {
+          userData.id = upsertRes.rows[0].id;
+        }
       } catch (upsertErr) {
         console.warn('[Auth Login] Não foi possível persistir master admin no banco:', upsertErr);
       }
-    }
-
-    // 3. Fallback adicional para login com "admin@alllogiconline.com.br" e "admin@agillex.com.br"
-    if (!isValid && (cleanEmail === 'admin@alllogiconline.com.br' || cleanEmail === 'admin@agillex.com.br') && password === masterPass) {
-      isValid = true;
-      userData = {
-        id: 'a0000000-0000-0000-0000-000000000001',
-        email: cleanEmail,
-        name: 'Administrador Agillex',
-        role: 'super_admin',
-      };
     }
 
     if (!isValid) {

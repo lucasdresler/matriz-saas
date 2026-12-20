@@ -17,9 +17,16 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { currentPassword, newPassword, confirmPassword } = body;
 
-    if (!currentPassword || !newPassword) {
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || !newPassword) {
       return NextResponse.json(
         { error: 'Senha atual e nova senha são obrigatórias' },
+        { status: 400 }
+      );
+    }
+
+    if (currentPassword.length > 256 || newPassword.length > 256) {
+      return NextResponse.json(
+        { error: 'A senha excede o tamanho máximo permitido' },
         { status: 400 }
       );
     }
@@ -31,7 +38,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (confirmPassword && newPassword !== confirmPassword) {
+    if (confirmPassword !== undefined && newPassword !== confirmPassword) {
       return NextResponse.json(
         { error: 'A confirmação de senha não confere com a nova senha' },
         { status: 400 }
@@ -40,24 +47,23 @@ export async function POST(req: NextRequest) {
 
     const userEmail = payload.email.trim().toLowerCase();
 
-    // 1. Buscar usuário no banco
+    // 1. Buscar usuário no banco (obrigatório: não existe login por senha fixa nem bypass)
     const res = await query(
-      'SELECT id, email, password_hash FROM auth.users WHERE LOWER(email) = $1 LIMIT 1;',
+      'SELECT id, email, password_hash, name, role FROM auth.users WHERE LOWER(email) = $1 LIMIT 1;',
       [userEmail]
     );
 
     const userRow = res.rows[0];
-    let isCurrentValid = false;
-
-    if (userRow?.password_hash) {
-      isCurrentValid = verifyPassword(currentPassword, userRow.password_hash);
+    if (!userRow) {
+      return NextResponse.json(
+        { error: 'Usuário não encontrado' },
+        { status: 401 }
+      );
     }
 
-    // Fallback: se for a senha mestra padrão
-    const masterEmail = (process.env.ADMIN_EMAIL || 'lucasdresler@live.com').toLowerCase();
-    const masterPass = process.env.ADMIN_PASSWORD || 'AllLogic2026!';
-    if (!isCurrentValid && userEmail === masterEmail && currentPassword === masterPass) {
-      isCurrentValid = true;
+    let isCurrentValid = false;
+    if (userRow.password_hash) {
+      isCurrentValid = verifyPassword(currentPassword, userRow.password_hash);
     }
 
     if (!isCurrentValid) {
@@ -67,20 +73,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Gerar novo hash e atualizar banco
+    // 2. Gerar novo hash e atualizar apenas o usuário autenticado (sem fallback de identidade)
     const newHash = hashPassword(newPassword);
 
     await query(`
-      INSERT INTO auth.users (id, email, password_hash, name, role, updated_at)
-      VALUES ($1, $2, $3, $4, $5, NOW())
-      ON CONFLICT (email) DO UPDATE SET password_hash = $3, updated_at = NOW();
-    `, [
-      userRow?.id || payload.userId || 'a0000000-0000-0000-0000-000000000001',
-      userEmail,
-      newHash,
-      payload.name || 'Lucas Dresler',
-      payload.role || 'super_admin'
-    ]);
+      UPDATE auth.users
+      SET password_hash = $1,
+          must_change_password = false,
+          password_changed_at = NOW(),
+          updated_at = NOW()
+      WHERE LOWER(email) = $2;
+    `, [newHash, userEmail]);
 
     return NextResponse.json({
       success: true,

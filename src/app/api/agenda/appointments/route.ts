@@ -3,33 +3,33 @@ import { query } from '@/lib/db';
 import { ensureAgendaTables } from '@/lib/agenda-db';
 import { getSchedulerPool } from '@/lib/scheduler-sync';
 import { Appointment } from '@/types';
+import {
+  assertSessionAndOrganization,
+  authErrorResponse,
+  extractOrgIdFromBody,
+  extractOrgIdFromQuery,
+} from '@/lib/authz';
 
-async function resolveOrganization(rawOrgId: string | null) {
-  if (!rawOrgId || rawOrgId === 'org-alllogic') {
-    const orgRes = await query("SELECT id, slug, name FROM organizations WHERE slug = 'alllogic' OR id = 'a0000000-0000-0000-0000-000000000001' LIMIT 1;");
-    if (orgRes.rows[0]) return orgRes.rows[0];
-  }
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawOrgId || '')) {
-    const orgRes = await query('SELECT id, slug, name FROM organizations WHERE id = $1 LIMIT 1;', [rawOrgId]);
-    if (orgRes.rows[0]) return orgRes.rows[0];
-  }
-  const orgRes = await query(
-    'SELECT id, slug, name FROM organizations WHERE slug = $1 OR id::text = $1 LIMIT 1;',
-    [rawOrgId]
-  );
-  return orgRes.rows[0] || null;
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ALLOWED_STATUSES = new Set(['confirmed', 'pending', 'canceled', 'completed']);
+
+function isValidCalendarDate(dateStr: string): boolean {
+  if (!DATE_REGEX.test(dateStr)) return false;
+  const parsed = new Date(`${dateStr}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === dateStr;
 }
 
 export async function GET(req: NextRequest) {
   try {
+    const { org } = await assertSessionAndOrganization(
+      req,
+      extractOrgIdFromQuery(new URL(req.url))
+    );
     await ensureAgendaTables();
-    const { searchParams } = new URL(req.url);
-    const rawOrgId = searchParams.get('orgId') || searchParams.get('org_id') || searchParams.get('organizationId');
-    const org = await resolveOrganization(rawOrgId);
-
-    if (!org) {
-      return NextResponse.json({ success: true, appointments: [] });
-    }
+    const orgId = org.organizationId;
+    const orgSlug = org.organizationSlug;
 
     const appointments: Appointment[] = [];
 
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
       const schedulerPool = getSchedulerPool();
       const estabRes = await schedulerPool.query(
         'SELECT id FROM estabelecimento WHERE slug = $1 LIMIT 1;',
-        [org.slug]
+        [orgSlug]
       );
       const estabId = estabRes.rows[0]?.id;
 
@@ -74,7 +74,7 @@ export async function GET(req: NextRequest) {
 
           appointments.push({
             id: String(r.id),
-            orgId: org.id,
+            orgId: orgId,
             leadId: String(r.id),
             leadName: r.cliente_nome || 'Cliente',
             serviceName: r.servicos_nomes || 'Atendimento',
@@ -110,7 +110,7 @@ export async function GET(req: NextRequest) {
          LEFT JOIN leads l ON l.id = a.lead_id
          WHERE a.organization_id = $1
          ORDER BY a.appointment_date DESC, a.appointment_time DESC;`,
-        [org.id]
+        [orgId]
       );
 
       for (const r of localRes.rows) {
@@ -122,7 +122,7 @@ export async function GET(req: NextRequest) {
 
         appointments.push({
           id: r.id,
-          orgId: org.id,
+          orgId: orgId,
           leadId: r.lead_id || r.id,
           leadName: r.lead_name || 'Cliente',
           serviceName: r.service_name || 'Atendimento',
@@ -143,6 +143,9 @@ export async function GET(req: NextRequest) {
       appointments,
     });
   } catch (error: any) {
+    if (error.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     console.error('[Agenda Appointments API] Erro no GET:', error);
     return NextResponse.json({ error: error.message || 'Erro interno' }, { status: 500 });
   }
@@ -150,69 +153,117 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    await ensureAgendaTables();
     const body = await req.json();
-    const { action = 'update_status', appointmentId, status, date, time, notes = '' } = body;
+    const { org } = await assertSessionAndOrganization(req, extractOrgIdFromBody(body));
+    await ensureAgendaTables();
+    const { action = 'update_status', appointmentId, status, date, time } = body;
 
     if (!appointmentId) {
       return NextResponse.json({ error: 'ID do agendamento obrigatório' }, { status: 400 });
     }
 
-    const isSchedulerId = /^\d+$/.test(String(appointmentId).trim());
+    const orgId = org.organizationId;
+    const orgSlug = org.organizationSlug;
+    const rawId = String(appointmentId).trim();
+    const isSchedulerId = /^\d+$/.test(rawId);
+    const isUuidId = UUID_REGEX.test(rawId);
+    if (!isSchedulerId && !isUuidId) {
+      return NextResponse.json({ error: 'ID do agendamento em formato inválido' }, { status: 400 });
+    }
 
     if (action === 'reschedule') {
-      if (!date || !time) {
-        return NextResponse.json({ error: 'Nova data e horário são obrigatórios' }, { status: 400 });
+      if (
+        typeof date !== 'string' ||
+        typeof time !== 'string' ||
+        !isValidCalendarDate(date.trim()) ||
+        !TIME_REGEX.test(time.trim())
+      ) {
+        return NextResponse.json({ error: 'Nova data (YYYY-MM-DD) e horário (HH:MM) válidos são obrigatórios' }, { status: 400 });
       }
+
+      const cleanDate = date.trim();
+      const cleanTime = time.trim();
 
       if (isSchedulerId) {
         const pool = getSchedulerPool();
-        await pool.query(
+        const estabRes = await pool.query('SELECT id FROM estabelecimento WHERE slug = $1 LIMIT 1;', [orgSlug]);
+        const estId = estabRes.rows[0]?.id;
+        if (!estId) {
+          return NextResponse.json({ error: 'Estabelecimento não encontrado para esta organização' }, { status: 404 });
+        }
+        const upd = await pool.query(
           `UPDATE agendamento
            SET data = $1, hora = $2, status = 'agendado'
-           WHERE id = $3;`,
-          [date, time, parseInt(appointmentId, 10)]
+           WHERE id = $3 AND estabelecimento_id = $4
+           RETURNING id;`,
+          [cleanDate, cleanTime, parseInt(rawId, 10), estId]
         );
+        if (upd.rows.length === 0) {
+          return NextResponse.json({ error: 'Agendamento não encontrado neste estabelecimento' }, { status: 404 });
+        }
       } else {
-        await query(
+        const noteSuffix = ` [Reagendado para ${cleanDate} ${cleanTime}]`;
+        const upd = await query(
           `UPDATE appointments
-           SET appointment_date = $1,
-               appointment_time = $2,
+           SET appointment_date = $1::date,
+               appointment_time = $2::time,
                status = 'confirmed',
-               notes = COALESCE(notes, '') || ' [Reagendado para ' || $1 || ' ' || $2 || ']'
-           WHERE id = $3;`,
-          [date, time, appointmentId]
+               notes = COALESCE(notes, '') || $5
+           WHERE id = $3::uuid AND organization_id = $4
+           RETURNING id;`,
+          [cleanDate, cleanTime, rawId, orgId, noteSuffix]
         );
+        if (upd.rows.length === 0) {
+          return NextResponse.json({ error: 'Agendamento não encontrado neste workspace' }, { status: 404 });
+        }
       }
 
       return NextResponse.json({ success: true });
     }
 
+    const safeStatus = typeof status === 'string' && ALLOWED_STATUSES.has(status) ? status : 'confirmed';
+
     // Atualizar status (confirmed, completed, canceled, pending)
     if (isSchedulerId) {
       let schedulerStatus = 'agendado';
-      if (status === 'canceled') schedulerStatus = 'cancelado';
-      else if (status === 'completed') schedulerStatus = 'concluido';
-      else if (status === 'confirmed') schedulerStatus = 'confirmado';
+      if (safeStatus === 'canceled') schedulerStatus = 'cancelado';
+      else if (safeStatus === 'completed') schedulerStatus = 'concluido';
+      else if (safeStatus === 'confirmed') schedulerStatus = 'confirmado';
 
       const pool = getSchedulerPool();
-      await pool.query(
+      const estabRes = await pool.query('SELECT id FROM estabelecimento WHERE slug = $1 LIMIT 1;', [orgSlug]);
+      const estId = estabRes.rows[0]?.id;
+      if (!estId) {
+        return NextResponse.json({ error: 'Estabelecimento não encontrado para esta organização' }, { status: 404 });
+      }
+      const upd = await pool.query(
         `UPDATE agendamento
          SET status = $1
-         WHERE id = $2;`,
-        [schedulerStatus, parseInt(appointmentId, 10)]
+         WHERE id = $2 AND estabelecimento_id = $3
+         RETURNING id;`,
+        [schedulerStatus, parseInt(rawId, 10), estId]
       );
+      if (upd.rows.length === 0) {
+        return NextResponse.json({ error: 'Agendamento não encontrado neste estabelecimento' }, { status: 404 });
+      }
     } else {
-      await query(
+      const upd = await query(
         `UPDATE appointments
          SET status = $1
-         WHERE id = $2;`,
-        [status || 'confirmed', appointmentId]
+         WHERE id = $2::uuid AND organization_id = $3
+         RETURNING id;`,
+        [safeStatus, rawId, orgId]
       );
+      if (upd.rows.length === 0) {
+        return NextResponse.json({ error: 'Agendamento não encontrado neste workspace' }, { status: 404 });
+      }
     }
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
+    if (error.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     console.error('[Agenda Appointments API] Erro no POST:', error);
     return NextResponse.json({ error: error.message || 'Erro interno' }, { status: 500 });
   }

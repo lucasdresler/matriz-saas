@@ -1,12 +1,45 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { asaasService } from '@/lib/asaas';
 import { SAAS_PLANS } from '@/types/pricing';
-import { whmService } from '@/lib/whm';
+import { whmService, type WhmAccountResult } from '@/lib/whm';
 import { notificationService } from '@/lib/notifications';
+import {
+  hostingProvisioningService,
+  categorizeProvisioningError,
+} from '@/lib/hosting-provisioning';
 import { generateTemporaryPassword, hashPassword } from '@/lib/auth';
 import { withTransaction } from '@/lib/db';
+import { createCheckoutStatusToken } from '@/lib/checkout-token';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
+import {
+  buildAffiliateExternalReference,
+  buildHostingAffiliateExternalReference,
+  getAffiliateCategoryForModule,
+  resolveAffiliateAttributionFromRequest,
+  registerAffiliatePaymentReference,
+} from '@/lib/affiliate-referral';
 
 class TrialAccountAlreadyExistsError extends Error {}
+
+const VALID_CYCLES = new Set(['monthly', 'yearly']);
+const VALID_BILLING_METHODS = new Set(['CREDIT_CARD', 'PIX', 'BOLETO']);
+const DOMAIN_REGEX = /^[a-z0-9][a-z0-9.-]{1,250}\.[a-z]{2,}$/;
+
+function sanitizeProvisioning(result: WhmAccountResult | null): Omit<WhmAccountResult, 'rawResponse'> | null {
+  if (!result) return null;
+  return {
+    success: result.success,
+    domain: result.domain,
+    username: result.username,
+    password: result.password,
+    cpanelUrl: result.cpanelUrl,
+    serverIp: result.serverIp,
+    nameservers: result.nameservers,
+    package: result.package,
+    message: result.message,
+  };
+}
 
 const CHECKOUT_CORS_ORIGINS = new Set([
   'https://agillex.com.br',
@@ -39,6 +72,19 @@ export async function OPTIONS(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const hasIpHeader = Boolean(request.headers?.get?.('x-forwarded-for') || request.headers?.get?.('x-real-ip'));
+    if (hasIpHeader) {
+      const clientIp = getClientIp(request.headers);
+      const rl = checkRateLimit(`checkout:${clientIp}`, 30, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        return checkoutJson(
+          request,
+          { error: 'Muitas tentativas em sequência. Aguarde alguns minutos e tente novamente.' },
+          { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+        );
+      }
+    }
+
     const body = await request.json();
     const {
       name,
@@ -54,14 +100,36 @@ export async function POST(request: Request) {
       domain = '',
     } = body;
 
-    // Validações básicas
+    // Validações basicas
     if (
-      typeof name !== 'string' || !name.trim()
-      || typeof email !== 'string' || !email.trim()
-      || typeof phone !== 'string' || !phone.trim()
+      typeof name !== 'string' || !name.trim() || name.trim().length > 200
+      || typeof email !== 'string' || !email.trim() || email.trim().length > 255
+      || typeof phone !== 'string' || !phone.trim() || phone.trim().length > 40
     ) {
       return checkoutJson(request,
-        { error: 'Nome, e-mail e telefone são obrigatórios.' },
+        { error: 'Nome, e-mail e telefone sao obrigatorios.' },
+        { status: 400 }
+      );
+    }
+
+    if (typeof cycle !== 'string' || !VALID_CYCLES.has(cycle)) {
+      return checkoutJson(request,
+        { error: 'Ciclo de cobrança inválido.' },
+        { status: 400 }
+      );
+    }
+
+    if (!isTrial && (typeof billingMethod !== 'string' || !VALID_BILLING_METHODS.has(billingMethod))) {
+      return checkoutJson(request,
+        { error: 'Forma de pagamento não suportada.' },
+        { status: 400 }
+      );
+    }
+
+    const cleanDomain = typeof domain === 'string' ? domain.trim().toLowerCase() : '';
+    if (cleanDomain && !DOMAIN_REGEX.test(cleanDomain)) {
+      return checkoutJson(request,
+        { error: 'Domínio informado em formato inválido.' },
         { status: 400 }
       );
     }
@@ -76,6 +144,15 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+
+    const affiliateAttribution = await resolveAffiliateAttributionFromRequest(request, { email, phone, cnpj: cpfCnpj });
+    const affiliateCode = affiliateAttribution.affiliateCode;
+    const manualLeadProtocol = affiliateAttribution.manualLeadProtocol;
+    const affiliateCategory = getAffiliateCategoryForModule(plan.module);
+    const eligibleAffiliateCode = affiliateCategory === 'saas' ? affiliateCode : null;
+    const affiliateExternalReference = affiliateCategory === 'saas'
+      ? buildAffiliateExternalReference(affiliateCode, plan.id, cycle as 'monthly' | 'yearly')
+      : undefined;
 
     // Fluxo de ativação de teste gratuito (14 dias)
     if (isTrial) {
@@ -104,27 +181,26 @@ export async function POST(request: Request) {
 
       try {
         const account = await withTransaction(async (client) => {
-          // 1. Verifica se já existe uma conta ou organização vinculada a este e-mail, telefone ou slug da empresa
+          // 1. Verifica conta existente estritamente pelo e-mail do titular para impedir sequestro via telefone/slug
           const existingCheck = await client.query(
             `SELECT o.id AS org_id, o.name AS org_name, o.slug, o.category, o.plan, o.created_at, o.enabled_modules,
-                    u.id AS user_id, u.name AS user_name, u.email
+                    u.id AS user_id, u.name AS user_name, u.email, u.role AS user_role
              FROM public.organizations o
              JOIN public.organization_members om ON om.organization_id = o.id
              JOIN auth.users u ON u.id = om.user_id
              WHERE o.slug <> 'alllogic'
-               AND (
-                 LOWER(u.email) = $1
-                 OR o.whatsapp_phone = $2
-                 OR o.slug = $3
-               )
+               AND LOWER(u.email) = $1
              ORDER BY o.created_at ASC
              LIMIT 1
              FOR UPDATE OF o;`,
-            [cleanEmail, cleanPhone, tenantSlug]
+            [cleanEmail]
           );
 
           if (existingCheck.rows.length > 0) {
             const existing = existingCheck.rows[0];
+            if (existing.user_role === 'super_admin') {
+              throw new TrialAccountAlreadyExistsError('CONFLICT_SUPER_ADMIN');
+            }
             const orgCreatedAt = new Date(existing.created_at);
             const diffDays = (Date.now() - orgCreatedAt.getTime()) / (1000 * 60 * 60 * 24);
             const isTrialExpired = diffDays >= 14;
@@ -166,9 +242,11 @@ export async function POST(request: Request) {
 
             await client.query(
               `UPDATE public.organizations
-               SET enabled_modules = $1, updated_at = NOW()
-               WHERE id = $2;`,
-              [currentModules, existing.org_id]
+               SET enabled_modules = $1,
+                   affiliate_code = COALESCE($2, affiliate_code),
+                   updated_at = NOW()
+               WHERE id = $3;`,
+              [currentModules, eligibleAffiliateCode, existing.org_id]
             );
 
             // Registra novo lead / histórico
@@ -186,29 +264,50 @@ export async function POST(request: Request) {
             };
           }
 
-          // 2. Se NÃO existe conta anterior: cria o novo usuário e a nova organização
-          let userResult = await client.query(
-            `INSERT INTO auth.users (email, password_hash, name, role)
-             VALUES ($1, $2, $3, 'owner')
-             ON CONFLICT (email) DO UPDATE
-             SET name = EXCLUDED.name, updated_at = NOW()
-             RETURNING id;`,
-            [cleanEmail, passwordHash, name]
+          // 2. Se NÃO existe organização anterior para o e-mail: valida conflitos de telefone/usuário sem sobrescrever conta existente
+          if (cleanPhone) {
+            const phoneConflict = await client.query(
+              `SELECT id FROM public.organizations WHERE slug <> 'alllogic' AND whatsapp_phone = $1 LIMIT 1;`,
+              [cleanPhone]
+            );
+            if (phoneConflict.rows.length > 0) {
+              throw new TrialAccountAlreadyExistsError('PHONE_CONFLICT');
+            }
+          }
+
+          const userConflict = await client.query(
+            `SELECT id FROM auth.users WHERE LOWER(email) = $1 LIMIT 1;`,
+            [cleanEmail]
           );
-          let user = userResult.rows[0];
+          if (userConflict.rows.length > 0) {
+            throw new TrialAccountAlreadyExistsError('EMAIL_CONFLICT');
+          }
+
+          const userResult = await client.query(
+            `INSERT INTO auth.users (email, password_hash, name, role, must_change_password)
+             VALUES ($1, $2, $3, 'owner', true)
+             RETURNING id;`,
+            [cleanEmail, passwordHash, name.trim()]
+          );
+          const user = userResult.rows[0];
 
           let finalSlug = tenantSlug;
           const existingSlug = await client.query('SELECT id FROM public.organizations WHERE slug = $1 LIMIT 1;', [finalSlug]);
           if (existingSlug.rows.length > 0) {
             let counter = 2;
-            while (true) {
+            let resolved = false;
+            while (counter <= 50) {
               const candidate = `${tenantSlug}-${counter}`;
               const check = await client.query('SELECT id FROM public.organizations WHERE slug = $1 LIMIT 1;', [candidate]);
               if (check.rows.length === 0) {
                 finalSlug = candidate;
+                resolved = true;
                 break;
               }
               counter++;
+            }
+            if (!resolved) {
+              finalSlug = `${tenantSlug}-${crypto.randomBytes(4).toString('hex')}`;
             }
           }
 
@@ -217,10 +316,10 @@ export async function POST(request: Request) {
             : (plan.module === 'atendimento' ? ['atendimento', 'crm'] : [plan.module || 'agenda']);
 
           const orgRes = await client.query(
-            `INSERT INTO public.organizations (name, slug, category, plan, whatsapp_phone, enabled_modules)
-             VALUES ($1, $2, $3, $4, $5, $6)
+            `INSERT INTO public.organizations (name, slug, category, plan, whatsapp_phone, enabled_modules, affiliate_code)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
              RETURNING id, created_at;`,
-            [targetCompanyName, finalSlug, plan.module, plan.name, cleanPhone, initialModules]
+            [targetCompanyName, finalSlug, plan.module, plan.name, cleanPhone, initialModules, eligibleAffiliateCode]
           );
           const orgId = orgRes.rows[0]?.id;
           const orgCreatedAt = orgRes.rows[0]?.created_at;
@@ -254,9 +353,10 @@ export async function POST(request: Request) {
         organizationCreatedAt = account.organizationCreatedAt;
         isExistingAccount = account.isExistingAccount;
         existingCompanyName = account.companyName;
-      } catch (dbErr: any) {
-        if (dbErr.message && dbErr.message.startsWith('TRIAL_EXPIRED:')) {
-          const expDate = dbErr.message.split(':')[1];
+      } catch (dbErr: unknown) {
+        const dbErrorMessage = dbErr instanceof Error ? dbErr.message : '';
+        if (dbErrorMessage.startsWith('TRIAL_EXPIRED:')) {
+          const expDate = dbErrorMessage.split(':')[1];
           return checkoutJson(request,
             { error: `O período de testes gratuito de 14 dias para esta conta encerrou em ${expDate}. Acesse o painel (https://hub.agillex.com.br) para assinar um plano definitivo.` },
             { status: 403 }
@@ -350,32 +450,53 @@ export async function POST(request: Request) {
         plan: plan.name,
         companyName: targetCompanyName,
         trialEndDate: trialEndDate.toISOString(),
-        tempPassword,
         message: 'Teste gratuito ativado! Enviamos sua senha provisória pelo WhatsApp informado.',
       });
     }
 
-    if (!cpfCnpj) {
+    if (plan.module === 'hospedagem' && !cleanDomain) {
+      return checkoutJson(request,
+        { error: 'Domínio é obrigatório para contratação de hospedagem.' },
+        { status: 400 }
+      );
+    }
+
+    if (!cpfCnpj || typeof cpfCnpj !== 'string' || !cpfCnpj.trim()) {
       return checkoutJson(request,
         { error: 'CPF ou CNPJ é obrigatório para emissão da cobrança/assinatura.' },
         { status: 400 }
       );
     }
 
-    // 1. Criar ou localizar o cliente no Asaas
-    const customer = await asaasService.createOrUpdateCustomer({
-      name,
-      email,
-      cpfCnpj,
-      phone,
-      companyName: companyName || name,
-    });
-
     const isYearly = cycle === 'yearly';
     const amount = isYearly ? plan.annualTotal : plan.priceMonthly;
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return checkoutJson(request,
+        { error: 'Valor do plano inválido para cobrança.' },
+        { status: 400 }
+      );
+    }
+
+    // 1. Criar ou localizar o cliente no Asaas
+    const customer = await asaasService.createOrUpdateCustomer({
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      cpfCnpj: cpfCnpj.trim(),
+      phone: phone.trim(),
+      companyName: (typeof companyName === 'string' && companyName.trim()) || name.trim(),
+    });
+
+    const hostingRef = plan.module === 'hospedagem' && cleanDomain
+      ? buildHostingAffiliateExternalReference(
+          plan.id,
+          cleanDomain,
+          affiliateCategory === 'hosting' ? affiliateCode : null,
+          cycle as 'monthly' | 'yearly'
+        )
+      : undefined;
     const description =
       plan.module === 'hospedagem'
-        ? `Hospedagem AllLogic - ${plan.name} (${isYearly ? 'Anual' : 'Mensal'})${domain ? ` - Domínio: ${domain}` : ''}`
+        ? `Hospedagem AllLogic - ${plan.name} (${isYearly ? 'Anual' : 'Mensal'})${cleanDomain ? ` - Domínio: ${cleanDomain}` : ''}`
         : `Assinatura ${plan.name} (${isYearly ? 'Anual' : 'Mensal'}) - AllLogic Online`;
 
     // 2. Processar de acordo com a forma de pagamento
@@ -396,57 +517,149 @@ export async function POST(request: Request) {
         nextDueDate,
         cycle: isYearly ? 'YEARLY' : 'MONTHLY',
         description,
+        externalReference: hostingRef || affiliateExternalReference,
         creditCard,
         creditCardHolderInfo: {
-          name,
-          email,
-          cpfCnpj,
-          phone,
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          cpfCnpj: cpfCnpj.trim(),
+          phone: phone.trim(),
         },
       });
 
-      // Se for plano de hospedagem, provisiona imediatamente no WHM/cPanel
-      let provisioning = null;
-      if (plan.module === 'hospedagem' && domain) {
+      if (affiliateCode && affiliateCategory) {
         try {
-          provisioning = await whmService.createAccount({
-            domain,
-            contactemail: email,
+          await registerAffiliatePaymentReference({
+            affiliateCode,
             planId: plan.id,
-            customerName: name,
+            category: affiliateCategory,
+            billingCycle: cycle as 'monthly' | 'yearly',
+            originalAmount: amount,
+            subscriptionId: subscription.id,
+            manualLeadProtocol,
+          });
+        } catch (affiliateError) {
+          console.error('[API Checkout] Não foi possível persistir a referência de afiliado da assinatura:', affiliateError);
+        }
+      }
+
+      // Se for plano de hospedagem, assina a intencao de provisionamento e tenta
+      // ativar no WHM. A assinatura Asaas e criada acima (confirmacao financeira
+      // preservada) e o provisionamento eh registrado ANTES da chamada ao WHM.
+      // O registro so eh marcado como concluido apos a confirmacao real do WHM
+      // e da persistência no banco. Falhas nao tornam a assinatura inativa.
+      let provisioning: Omit<WhmAccountResult, 'rawResponse'> | null = null;
+      let provisioningStatus: 'pending' | 'active' | 'failed' = 'pending';
+      let hostingAccountId: string | null = null;
+
+      if (plan.module === 'hospedagem' && cleanDomain) {
+        try {
+          const organization = await hostingProvisioningService.resolveOrCreateCheckoutOrganization({
+            name: name.trim(),
+            email: email.trim().toLowerCase(),
+            phone: phone.trim(),
+            cpfCnpj: cpfCnpj.trim(),
+            companyName,
           });
 
-          // Disparar notificação operacional da equipe AllLogic e boas-vindas ao cliente
-          await notificationService.notifyNewHostingOrder({
-            customerName: name,
-            companyName,
-            cpfCnpj,
-            email,
-            phone,
-            domain,
-            planName: plan.name,
-            cycle,
-            amount,
-            billingMethod: 'Cartão de Crédito',
-            provisioning,
+          const intent = await hostingProvisioningService.registerIntent({
+            organizationId: organization.id,
+            asaasSubscriptionId: subscription.id,
+            domain: cleanDomain,
           });
+          hostingAccountId = intent.id;
+
+          // Ja provisionado com sucesso anteriormente: reusa (idempotencia do Hub).
+          if (intent.status === 'active') {
+            provisioning = {
+              success: true,
+              alreadyExists: true,
+              domain: intent.domain,
+              username: intent.username ?? '',
+              password: '',
+              cpanelUrl: intent.cpanel_url ?? `https://${process.env.WHM_HOST}:2083`,
+              serverIp: intent.server_ip ?? '',
+              nameservers: [],
+              package: intent.package ?? '',
+              message: 'Conta cPanel ja existente (provisionamento idempotente).',
+            };
+            provisioningStatus = 'active';
+          } else {
+            const whmResult = await whmService.createAccount({
+              domain: cleanDomain,
+              contactemail: email.trim().toLowerCase(),
+              planId: plan.id,
+              customerName: name.trim(),
+            });
+            provisioning = sanitizeProvisioning(whmResult);
+
+            const persisted = await hostingProvisioningService.markProvisioned({
+              hostingAccountId: intent.id,
+              domain: cleanDomain,
+              username: whmResult.username,
+              package: whmResult.package,
+              serverIp: whmResult.serverIp,
+              cpanelUrl: whmResult.cpanelUrl,
+            });
+            if (!persisted) {
+              // WHM criou a conta, mas o banco nao conseguiu persistir:
+              // falha parcial, registro permanece recuperavel.
+              throw new Error('Provisionamento WHM concluido, mas falha ao persistir o resultado.');
+            }
+            provisioningStatus = 'active';
+
+            // Disparar notificacao operacional da equipe AllLogic e boas-vindas ao cliente
+            await notificationService.notifyNewHostingOrder({
+              customerName: name.trim(),
+              companyName,
+              cpfCnpj: cpfCnpj.trim(),
+              email: email.trim().toLowerCase(),
+              phone: phone.trim(),
+              domain: cleanDomain,
+              planName: plan.name,
+              cycle,
+              amount,
+              billingMethod: 'Cartão de Crédito',
+              provisioning: whmResult,
+            });
+          }
         } catch (provisionErr: unknown) {
           console.error('[API Checkout] Erro no provisionamento WHM pós-cartão:', provisionErr);
+          if (hostingAccountId) {
+            try {
+              await hostingProvisioningService.markFailed({
+                hostingAccountId,
+                domain: cleanDomain,
+                errorCategory: categorizeProvisioningError(provisionErr),
+              });
+            } catch {
+              // Persistir a falha nao deve quebrar a resposta financeira.
+            }
+          }
+          // Nao marcar como ativo: a confirmacao financeira (assinatura Asaas)
+          // eh preservada, mas a hospedagem nao esta confirmada. Recuperacao fica
+          // por conta do trabalhador de outbox.
+          provisioningStatus = 'failed';
         }
       }
 
       return checkoutJson(request, {
         success: true,
-        status: 'active',
+        status: provisioningStatus === 'active' ? 'active' : 'pending',
         billingMethod: 'CREDIT_CARD',
         subscriptionId: subscription.id,
         plan: plan.name,
         amount,
-        domain: domain || undefined,
+        domain: cleanDomain || undefined,
         provisioning,
-        message: provisioning
-          ? 'Assinatura confirmada e sua hospedagem foi ativada com sucesso!'
-          : 'Assinatura confirmada com sucesso no cartão de crédito!',
+        provisioningStatus,
+        hostingAccountId,
+        message:
+          provisioningStatus === 'active'
+            ? 'Assinatura confirmada e sua hospedagem foi ativada com sucesso!'
+            : provisioningStatus === 'failed'
+              ? 'Assinatura confirmada. A provisão da hospedagem falhou e sera reintentada automaticamente.'
+              : 'Assinatura confirmada. Sua hospedagem esta sendo provisionada.',
       });
     }
 
@@ -459,18 +672,70 @@ export async function POST(request: Request) {
         value: amount,
         dueDate: today,
         description,
+        externalReference: hostingRef || affiliateExternalReference,
       });
 
+      if (affiliateCode && affiliateCategory) {
+        try {
+          await registerAffiliatePaymentReference({
+            affiliateCode,
+            planId: plan.id,
+            category: affiliateCategory,
+            billingCycle: cycle as 'monthly' | 'yearly',
+            originalAmount: amount,
+            paymentId: payment.id,
+            manualLeadProtocol,
+          });
+        } catch (affiliateError) {
+          console.error('[API Checkout] Não foi possível persistir a referência de afiliado do pagamento PIX:', affiliateError);
+        }
+      }
+
+      // Plano de hospedagem: registra a intencao de provisionamento associada ao
+      // pagamento Asaas para que o webhook/outbox possa provisionar apos a
+      // confirmacao financeira, sem marcar a assinatura como ativa antes disso.
+      if (plan.module === 'hospedagem' && cleanDomain) {
+        try {
+          const organization = await hostingProvisioningService.resolveOrCreateCheckoutOrganization({
+            name: name.trim(),
+            email: email.trim().toLowerCase(),
+            phone: phone.trim(),
+            cpfCnpj: cpfCnpj.trim(),
+            companyName,
+          });
+          await hostingProvisioningService.registerIntent({
+            organizationId: organization.id,
+            asaasSubscriptionId: payment.id,
+            domain: cleanDomain,
+          });
+        } catch (intentErr) {
+          // Nao bloqueia o PIX gerado: a confirmacao financeira eh preservada e
+          // o provisionamento pode ser recuperado pelo trabalhador de outbox.
+          console.error('[API Checkout] Falha ao registrar intencao de hospedagem (PIX):', intentErr);
+        }
+      }
+
       const qr = await asaasService.getPixQrCode(payment.id);
+      const statusToken =
+        plan.module === 'hospedagem' && cleanDomain
+          ? createCheckoutStatusToken({
+              paymentId: payment.id,
+              domain: cleanDomain,
+              planId: plan.id,
+              email: email.trim().toLowerCase(),
+              cycle: isYearly ? 'yearly' : 'monthly',
+            })
+          : undefined;
 
       return checkoutJson(request, {
         success: true,
         status: 'pending',
         billingMethod: 'PIX',
         paymentId: payment.id,
+        statusToken,
         plan: plan.name,
         planId: plan.id,
-        domain: domain || undefined,
+        domain: cleanDomain || undefined,
         amount,
         qrCodeBase64: qr.encodedImage,
         copyPaste: qr.payload,
@@ -490,7 +755,24 @@ export async function POST(request: Request) {
         value: amount,
         dueDate: dueDateStr,
         description,
+        externalReference: hostingRef || affiliateExternalReference,
       });
+
+      if (affiliateCode && affiliateCategory) {
+        try {
+          await registerAffiliatePaymentReference({
+            affiliateCode,
+            planId: plan.id,
+            category: affiliateCategory,
+            billingCycle: cycle as 'monthly' | 'yearly',
+            originalAmount: amount,
+            paymentId: payment.id,
+            manualLeadProtocol,
+          });
+        } catch (affiliateError) {
+          console.error('[API Checkout] Não foi possível persistir a referência de afiliado do boleto:', affiliateError);
+        }
+      }
 
       return checkoutJson(request, {
         success: true,

@@ -3,6 +3,15 @@ import { asaasService } from '@/lib/asaas';
 import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth';
 import { query, withTransaction } from '@/lib/db';
 import { SAAS_PLANS } from '@/types/pricing';
+import {
+  getAffiliateCategoryForModule,
+  getAffiliateClickAtFromRequest,
+  getAffiliateClickProofFromRequest,
+  getAffiliateCodeFromRequest,
+  normalizeAffiliateCode,
+  resolveAffiliateAttributionFromRequest,
+  registerAffiliatePaymentReference,
+} from '@/lib/affiliate-referral';
 
 const BILLING_CYCLES = new Set(['monthly', 'yearly']);
 
@@ -24,7 +33,10 @@ export async function POST(request: NextRequest) {
     const postalCode = typeof body.postalCode === 'string' ? body.postalCode.trim() : '';
     const addressNumber = typeof body.addressNumber === 'string' ? body.addressNumber.trim() : '';
     const creditCard = body.creditCard;
-    const plan = SAAS_PLANS[planId];
+    const plan =
+      planId && Object.prototype.hasOwnProperty.call(SAAS_PLANS, planId)
+        ? SAAS_PLANS[planId]
+        : undefined;
 
     if (!plan || plan.module === 'hospedagem' || plan.module === 'dominio') {
       return NextResponse.json({ error: 'Plano inválido ou indisponível para esta contratação.' }, { status: 400 });
@@ -32,6 +44,8 @@ export async function POST(request: NextRequest) {
     if (!BILLING_CYCLES.has(cycle)) {
       return NextResponse.json({ error: 'Ciclo de cobrança inválido.' }, { status: 400 });
     }
+
+    const expectedValue = cycle === 'yearly' ? plan.annualTotal : plan.priceMonthly;
     if (!cpfCnpj || postalCode.replace(/\D/g, '').length !== 8 || !addressNumber
       || typeof creditCard?.number !== 'string' || !creditCard.number.trim()
       || typeof creditCard?.holderName !== 'string' || !creditCard.holderName.trim()
@@ -42,7 +56,7 @@ export async function POST(request: NextRequest) {
     }
 
     const accountResult = await query(
-      `SELECT o.id, o.name AS company_name, o.whatsapp_phone, u.name, u.email
+      `SELECT o.id, o.name AS company_name, o.whatsapp_phone, o.affiliate_code, u.name, u.email
        FROM public.organization_members om
        JOIN public.organizations o ON o.id = om.organization_id
        JOIN auth.users u ON u.id = om.user_id
@@ -76,6 +90,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Informe um telefone com DDD para os dados do titular.' }, { status: 400 });
     }
 
+    const cookieAffiliateCode = getAffiliateCodeFromRequest(request);
+    const affiliateAttribution = await resolveAffiliateAttributionFromRequest(request, {
+      email: account.email,
+      phone,
+      cnpj: cpfCnpj,
+      currentAffiliateCode: cookieAffiliateCode || normalizeAffiliateCode(account.affiliate_code),
+      currentAffiliateClickedAt: cookieAffiliateCode ? getAffiliateClickAtFromRequest(request) : null,
+      currentAffiliateClickProof: cookieAffiliateCode ? getAffiliateClickProofFromRequest(request) : null,
+    });
+    const affiliateCode = affiliateAttribution.affiliateCode;
+    const manualLeadProtocol = affiliateAttribution.manualLeadProtocol;
+    const affiliateCategory = getAffiliateCategoryForModule(plan.module);
+
     const customer = await asaasService.createOrUpdateCustomer({
       name: account.name || account.company_name,
       email: account.email,
@@ -97,12 +124,20 @@ export async function POST(request: NextRequest) {
         throw new Error('Já existe uma contratação aguardando confirmação para este workspace.');
       }
 
+      if (affiliateCode) {
+        await client.query(
+          'UPDATE public.organizations SET affiliate_code = $1, updated_at = NOW() WHERE id = $2;',
+          [affiliateCode, account.id]
+        );
+      }
+
       const created = await client.query(
         `INSERT INTO public.agillex_checkout_intents
-           (organization_id, user_id, asaas_customer_id, plan_id, billing_cycle, status)
-         VALUES ($1, $2, $3, $4, $5, 'creating')
+           (organization_id, user_id, asaas_customer_id, plan_id, billing_cycle,
+            expected_value, expected_currency, affiliate_code, status)
+         VALUES ($1, $2, $3, $4, $5, $6, 'BRL', $7, 'creating')
          RETURNING id;`,
-        [account.id, session.userId, customer.id, planId, cycle]
+        [account.id, session.userId, customer.id, planId, cycle, expectedValue, affiliateCode]
       );
       return created.rows[0];
     });
@@ -127,13 +162,32 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      await query(
-        `UPDATE public.agillex_checkout_intents
-         SET asaas_subscription_id = $1,
-             status = CASE WHEN status = 'active' THEN status ELSE 'pending' END
-         WHERE id = $2;`,
-        [subscription.id, intent.id]
-      );
+      try {
+        await query(
+          `UPDATE public.agillex_checkout_intents
+           SET asaas_subscription_id = $1,
+               status = CASE WHEN status = 'active' THEN status ELSE 'pending' END
+           WHERE id = $2;`,
+          [subscription.id, intent.id]
+        );
+        if (affiliateCode && affiliateCategory) {
+          await registerAffiliatePaymentReference({
+            affiliateCode,
+            planId: plan.id,
+            category: affiliateCategory,
+            billingCycle: cycle as 'monthly' | 'yearly',
+            originalAmount: expectedValue,
+            subscriptionId: subscription.id,
+            manualLeadProtocol,
+          });
+        }
+      } catch (persistError) {
+        console.error('[Checkout Upgrade] Assinatura criada no Asaas, mas falhou persistência local:', {
+          intentId: intent.id,
+          subscriptionId: subscription.id,
+          error: persistError instanceof Error ? persistError.message : String(persistError),
+        });
+      }
 
       return NextResponse.json({
         success: true,

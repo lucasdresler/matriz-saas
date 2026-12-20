@@ -1,10 +1,22 @@
 import crypto from 'crypto';
+import { requireEnv } from '@/lib/env';
 
 export const SESSION_COOKIE_NAME = 'agillex_session';
-const AUTH_SECRET = process.env.AUTH_SECRET || 'AllLogicAgillexHubSecretKey2026MasterKey!';
+const AUTH_SECRET = requireEnv('AUTH_SECRET');
 
+/**
+ * Gera uma senha provisória com entropia criptográfica.
+ *
+ * Quando `DEFAULT_TRIAL_PASSWORD` está definida via variável de ambiente, usa
+ * esse valor. Caso contrário, gera uma senha aleatória de alta entropia — nunca
+ * usa um default fixo e previsível (ex.: 'mudar123').
+ */
 export function generateTemporaryPassword(): string {
-  return process.env.DEFAULT_TRIAL_PASSWORD || 'mudar123';
+  const envPassword = process.env.DEFAULT_TRIAL_PASSWORD;
+  if (envPassword && envPassword.length >= 8) {
+    return envPassword;
+  }
+  return crypto.randomBytes(16).toString('base64url');
 }
 
 /**

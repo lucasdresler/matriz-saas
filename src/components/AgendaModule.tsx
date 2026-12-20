@@ -210,7 +210,7 @@ export default function AgendaModule({
   };
 
   useEffect(() => {
-    if (currentOrg?.id) {
+    if (currentOrg?.id && currentOrg.id !== 'org-alllogic') {
       loadAgendaData();
     }
   }, [currentOrg?.id]);
@@ -460,7 +460,7 @@ export default function AgendaModule({
   const handleDeleteProf = async (profId: string, name: string) => {
     if (!confirm(`Deseja realmente remover o profissional "${name}"?`)) return;
     try {
-      const res = await fetch(`/api/agenda/professionals?id=${profId}`, {
+      const res = await fetch(`/api/agenda/professionals?id=${encodeURIComponent(profId)}&orgId=${encodeURIComponent(currentOrg.id)}`, {
         method: 'DELETE',
       });
       const data = await res.json();
@@ -616,6 +616,7 @@ export default function AgendaModule({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'pay_debt',
+          organizationId: currentOrg.id,
           debtId: selectedDebt.id,
           amount: debtPayAmount,
           paymentMethod: debtPayMethod,
@@ -646,6 +647,7 @@ export default function AgendaModule({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'reschedule',
+          organizationId: currentOrg.id,
           appointmentId: rescheduleApt.id,
           date: rescheduleDate,
           time: rescheduleTime,
@@ -671,6 +673,7 @@ export default function AgendaModule({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'update_status',
+          organizationId: currentOrg.id,
           appointmentId,
           status,
         }),

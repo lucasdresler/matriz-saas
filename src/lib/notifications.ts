@@ -1,3 +1,5 @@
+import { optionalEnv } from '@/lib/env';
+
 export interface HostingOrderNotificationInput {
   customerName: string;
   companyName?: string;
@@ -18,24 +20,30 @@ export interface HostingOrderNotificationInput {
 }
 
 export class NotificationService {
-  private evolutionUrl: string;
+  private evolutionUrl: string | undefined;
   private evolutionApiKey: string;
-  private evolutionInstance: string;
-  private adminPhone: string;
+  private evolutionInstance: string | undefined;
+  private adminPhone: string | undefined;
 
   constructor() {
-    const rawUrl = process.env.EVOLUTION_API_URL || process.env.NEXT_PUBLIC_EVOLUTION_API_URL;
-    this.evolutionUrl = (rawUrl && !rawUrl.includes('wa.alllogiconline.com.br') && !rawUrl.includes('wa.agillex.com.br'))
-      ? rawUrl
-      : 'https://evolution.alllogiconline.com.br';
+    // EVOLUTION_API_KEY é obrigatória. Não admite valor default nem permite
+    // integração com chave inválida ou ausente (fail-closed).
+    const rawKey = process.env.EVOLUTION_API_KEY?.trim();
+    if (!rawKey || rawKey === 'MatrizSuperSecretApiKey2026') {
+      throw new Error('Variável de ambiente EVOLUTION_API_KEY é obrigatória e não pode usar o valor default.');
+    }
+    this.evolutionApiKey = rawKey;
 
-    const rawKey = process.env.EVOLUTION_API_KEY;
-    this.evolutionApiKey = (rawKey && rawKey !== 'REDACTED_SECRET')
-      ? rawKey
-      : 'REDACTED_SECRET';
+    // URL da Evolution API: opcional. Quando ausente, a integração fica
+    // indisponível (sendWhatsAppText retorna false) — nunca fallback para URL fixa.
+    const rawUrl = optionalEnv('EVOLUTION_API_URL') || optionalEnv('NEXT_PUBLIC_EVOLUTION_API_URL');
+    this.evolutionUrl = rawUrl ? rawUrl.replace(/\/+$/, '') : undefined;
 
-    this.evolutionInstance = process.env.EVOLUTION_INSTANCE_NAME || 'agillex-homologacao';
-    this.adminPhone = process.env.OPERATIONAL_WHATSAPP || '5511966381915';
+    // Nome da instância: opcional. Sem fallback fixo que direcione para instância incorreta.
+    this.evolutionInstance = optionalEnv('EVOLUTION_INSTANCE_NAME');
+
+    // Telefone operacional: opcional. Sem número fixo de fallback.
+    this.adminPhone = optionalEnv('OPERATIONAL_WHATSAPP');
   }
 
   /**
@@ -68,16 +76,17 @@ Verificar a titularidade ou delegar o domínio *${data.domain}* no Registro.br s
 
     console.log('[NotificationService] Notificação operacional gerada:', {
       domain: data.domain,
-      customer: data.customerName,
-      cpfCnpj: data.cpfCnpj,
       plan: data.planName,
+      billingMethod: data.billingMethod,
     });
 
     // Tentar disparo via Evolution API para a equipe AllLogic
-    try {
-      await this.sendWhatsAppText(this.adminPhone, adminMessage);
-    } catch (e: any) {
-      console.warn('[NotificationService] Alerta WhatsApp para equipe não pôde ser entregue no momento:', e.message);
+    if (this.adminPhone) {
+      try {
+        await this.sendWhatsAppText(this.adminPhone, adminMessage);
+      } catch (e: any) {
+        console.warn('[NotificationService] Alerta WhatsApp para equipe não pôde ser entregue no momento:', e.message);
+      }
     }
 
     // Mensagem de boas-vindas e credenciais para o cliente
@@ -89,7 +98,7 @@ Seu pedido de hospedagem para o domínio *${data.domain}* foi confirmado e seu a
 🔑 *Seus Dados de Acesso:*
 • *Painel cPanel:* ${data.provisioning.cpanelUrl}
 • *Usuário:* ${data.provisioning.username}
-• *Senha Temporária:* ${data.provisioning.password}
+• ${data.provisioning.password ? `*Senha Temporária:* ${data.provisioning.password}` : '*Senha:* Conta já provisionada anteriormente (utilize a senha já cadastrada ou solicite redefinição).'}
 
 🌐 *Servidores DNS para Apontamento:*
 • ns1.alllogiconline.com.br
@@ -201,10 +210,12 @@ Caso precise de qualquer orientação ou queira tirar dúvidas com nossa equipe 
 
 👉 Dados registrados no CRM. A senha provisória foi enviada ao cliente pelo WhatsApp.`;
 
-    try {
-      await this.sendWhatsAppText(this.adminPhone, adminMessage);
-    } catch (e: any) {
-      console.warn('[NotificationService] Falha ao enviar alerta de trial para a equipe:', e.message);
+    if (this.adminPhone) {
+      try {
+        await this.sendWhatsAppText(this.adminPhone, adminMessage);
+      } catch (e: any) {
+        console.warn('[NotificationService] Falha ao enviar alerta de trial para a equipe:', e.message);
+      }
     }
   }
 
@@ -212,6 +223,21 @@ Caso precise de qualquer orientação ou queira tirar dúvidas com nossa equipe 
    * Envia mensagem de texto via Evolution API
    */
   public async sendWhatsAppText(phone: string, text: string): Promise<boolean> {
+    if (!phone) {
+      console.warn('[NotificationService] Telefone não informado; mensagem não enviada.');
+      return false;
+    }
+
+    if (!this.evolutionUrl) {
+      console.error('[NotificationService] Evolution API não configurada (EVOLUTION_API_URL/NEXT_PUBLIC_EVOLUTION_API_URL ausente). Integração indisponível.');
+      return false;
+    }
+
+    if (this.evolutionApiKey.startsWith('sua-chave-')) {
+      console.error('[NotificationService] EVOLUTION_API_KEY está com valor placeholder; envio WhatsApp bloqueado.');
+      return false;
+    }
+
     try {
       let cleanPhone = phone.replace(/\D/g, '');
       if (cleanPhone.startsWith('0')) {
@@ -230,6 +256,7 @@ Caso precise de qualquer orientação ou queira tirar dúvidas com nossa equipe 
         try {
           const instancesRes = await fetch(`${this.evolutionUrl}/instance/fetchInstances`, {
             headers: { apikey: this.evolutionApiKey },
+            signal: AbortSignal.timeout(10000),
           });
 
           if (instancesRes.ok) {
@@ -255,6 +282,7 @@ Caso precise de qualquer orientação ou queira tirar dúvidas com nossa equipe 
           'Content-Type': 'application/json',
           apikey: this.evolutionApiKey,
         },
+        signal: AbortSignal.timeout(10000),
         body: JSON.stringify({
           number,
           text,

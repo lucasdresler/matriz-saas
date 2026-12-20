@@ -31,7 +31,6 @@ interface CheckoutSuccessData {
   plan: string;
   intentId?: string;
   trialEndDate?: string;
-  tempPassword?: string;
   domain?: string;
   provisioning?: {
     domain: string;
@@ -123,6 +122,32 @@ function CheckoutContent() {
   const initialName = searchParams.get('nome') || searchParams.get('name') || '';
   const initialCompanyName = searchParams.get('empresa') || searchParams.get('companyName') || '';
   const initialPhone = searchParams.get('tel') || searchParams.get('phone') || '';
+  const referralCode = (searchParams.get('ref') || '').trim().toUpperCase();
+  const referralClickedAt = (searchParams.get('ref_at') || '').trim();
+  const referralClickProof = (searchParams.get('ref_proof') || '').trim().toLowerCase();
+
+  useEffect(() => {
+    if (!/^AL-(?:[A-F0-9]{8}|[0-9]{5})$/.test(referralCode)) return;
+    const hostname = window.location.hostname;
+    const domain = hostname.endsWith('.agillex.com.br')
+      ? '.agillex.com.br'
+      : hostname.endsWith('.alllogiconline.com.br')
+        ? '.alllogiconline.com.br'
+        : '';
+    if (!domain) return;
+    const cookieBase = '; Max-Age=5184000; Path=/; Domain=' + domain + '; Secure; SameSite=Lax';
+    document.cookie = 'alllogic_partner_ref_client=' + encodeURIComponent(referralCode) + cookieBase;
+    const validClickAt = /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(referralClickedAt)
+      && Number.isFinite(Date.parse(referralClickedAt));
+    const validProof = /^[a-f0-9]{64}$/.test(referralClickProof);
+    if (validClickAt && validProof) {
+      document.cookie = 'alllogic_partner_ref_client_clicked_at=' + encodeURIComponent(referralClickedAt) + cookieBase;
+      document.cookie = 'alllogic_partner_ref_client_click_proof=' + referralClickProof + cookieBase;
+    } else {
+      document.cookie = 'alllogic_partner_ref_client_clicked_at=; Max-Age=0; Path=/; Domain=' + domain + '; Secure; SameSite=Lax';
+      document.cookie = 'alllogic_partner_ref_client_click_proof=; Max-Age=0; Path=/; Domain=' + domain + '; Secure; SameSite=Lax';
+    }
+  }, [referralCode, referralClickedAt, referralClickProof]);
 
   const [selectedModule, setSelectedModule] = useState<ModuleType>(initialModule);
   const [selectedPlanId, setSelectedPlanId] = useState<string>(initialPlanId);
@@ -171,7 +196,7 @@ function CheckoutContent() {
   const [errorMsg, setErrorMsg] = useState('');
   const [loginRequired, setLoginRequired] = useState(false);
   const [successData, setSuccessData] = useState<CheckoutSuccessData | null>(null);
-  const [pixData, setPixData] = useState<{ qrCode: string; copyPaste: string; paymentId: string } | null>(null);
+  const [pixData, setPixData] = useState<{ qrCode: string; copyPaste: string; paymentId: string; statusToken?: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [upgradeIntentId, setUpgradeIntentId] = useState<string | null>(null);
 
@@ -225,7 +250,8 @@ function CheckoutContent() {
     if (pixData?.paymentId) {
       interval = setInterval(async () => {
         try {
-          const pollUrl = `/api/checkout/status?paymentId=${pixData.paymentId}&domain=${encodeURIComponent(domain)}&planId=${currentPlan.id}&email=${encodeURIComponent(formData.email)}&name=${encodeURIComponent(formData.name)}`;
+          const tokenParam = pixData.statusToken ? `&statusToken=${encodeURIComponent(pixData.statusToken)}` : '';
+          const pollUrl = `/api/checkout/status?paymentId=${encodeURIComponent(pixData.paymentId)}&domain=${encodeURIComponent(domain)}&planId=${encodeURIComponent(currentPlan.id)}&email=${encodeURIComponent(formData.email)}&name=${encodeURIComponent(formData.name)}${tokenParam}`;
           const res = await fetch(pollUrl);
           const data = await res.json();
           if (data.isPaid) {
@@ -359,6 +385,7 @@ function CheckoutContent() {
           qrCode: data.qrCodeBase64,
           copyPaste: data.copyPaste,
           paymentId: data.paymentId,
+          statusToken: data.statusToken,
         });
       } else {
         setSuccessData(data);
@@ -478,8 +505,8 @@ function CheckoutContent() {
                 </div>
               )}
 
-              {/* Box de Credenciais do Teste Gratuito */}
-              {isTrial && successData.tempPassword && (
+              {/* Confirmação de envio de credenciais via WhatsApp (não expõe senha no HTTP) */}
+              {isTrial && (
                 <div
                   style={{
                     background: 'rgba(0, 245, 212, 0.08)',
@@ -493,23 +520,13 @@ function CheckoutContent() {
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', color: '#00F5D4', fontWeight: 700, fontSize: '15px' }}>
                     <Lock size={18} />
-                    <span>Seus Dados de Acesso Provisórios</span>
+                    <span>Credenciais enviadas pelo WhatsApp</span>
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '6px' }}>
-                      <span style={{ color: 'var(--color-text-muted)' }}>E-mail:</span>
-                      <strong style={{ color: '#fff' }}>{formData.email}</strong>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '6px' }}>
-                      <span style={{ color: 'var(--color-text-muted)' }}>Senha Provisória:</span>
-                      <code style={{ background: 'rgba(0, 245, 212, 0.15)', color: '#00F5D4', padding: '2px 8px', borderRadius: '4px', fontWeight: 800, fontSize: '14px', letterSpacing: '0.04em' }}>
-                        {successData.tempPassword}
-                      </code>
-                    </div>
+                  <div style={{ fontSize: '13px', lineHeight: 1.5, color: '#fff' }}>
+                    Sua senha provisória foi enviada para o WhatsApp cadastrado ({formData.phone}).
+                    <br />
+                    Por segurança, a senha não é exibida nesta página. Altere-a após o primeiro acesso.
                   </div>
-                  <p style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '10px', marginBottom: 0, lineHeight: 1.4 }}>
-                    🔒 Altere sua senha após o primeiro acesso. Enviamos também esta confirmação para seu WhatsApp.
-                  </p>
                 </div>
               )}
 

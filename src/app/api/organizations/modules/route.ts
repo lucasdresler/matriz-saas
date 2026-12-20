@@ -1,31 +1,52 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth';
+import { assertSession, authErrorResponse } from '@/lib/authz';
+
+const ALLOWED_MODULES = new Set([
+  'agenda',
+  'atendimento',
+  'crm',
+  'cobranca',
+  'reputacao',
+  'ged',
+]);
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request: NextRequest) {
-  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  const user = token ? await verifySessionToken(token) : null;
-  if (!user?.userId) {
-    return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
-  }
-
   try {
+    const session = await assertSession(request);
+
     const body = await request.json();
     const { orgId, module: targetModule, enabled } = body;
 
-    if (!orgId || !targetModule) {
-      return NextResponse.json({ error: 'Organização e módulo são obrigatórios.' }, { status: 400 });
+    if (typeof orgId !== 'string' || !UUID_REGEX.test(orgId) || typeof targetModule !== 'string' || !targetModule.trim()) {
+      return NextResponse.json({ error: 'Organização e módulo válidos são obrigatórios.' }, { status: 400 });
     }
 
-    // Valida se o usuário tem permissão sobre a organização
-    const isSuperAdmin = user.role === 'super_admin';
+    const modKey = targetModule.toLowerCase().trim();
+    if (!ALLOWED_MODULES.has(modKey)) {
+      return NextResponse.json({ error: 'Módulo informado não é permitido.' }, { status: 400 });
+    }
+
+    // Valida papel real no banco (nunca confia em claim estática do cookie)
+    const userRes = await query(
+      `SELECT role FROM auth.users WHERE id = $1 LIMIT 1;`,
+      [session.userId]
+    );
+    if (userRes.rows.length === 0) {
+      return NextResponse.json({ error: 'Usuário não encontrado.' }, { status: 401 });
+    }
+    const isSuperAdmin = userRes.rows[0].role === 'super_admin';
+
     const memberCheck = await query(
       `SELECT om.role, o.id, o.name, o.slug, o.created_at, o.category, o.plan, o.enabled_modules
        FROM public.organizations o
        LEFT JOIN public.organization_members om ON om.organization_id = o.id AND om.user_id = $1
        WHERE o.id = $2
        LIMIT 1;`,
-      [user.userId, orgId]
+      [session.userId, orgId]
     );
 
     if (memberCheck.rows.length === 0) {
@@ -33,8 +54,8 @@ export async function POST(request: NextRequest) {
     }
 
     const org = memberCheck.rows[0];
-    if (!isSuperAdmin && !org.role) {
-      return NextResponse.json({ error: 'Permissão negada para esta organização.' }, { status: 403 });
+    if (!isSuperAdmin && !['owner', 'admin'].includes(String(org.role || ''))) {
+      return NextResponse.json({ error: 'Permissão negada para gerenciar módulos desta organização.' }, { status: 403 });
     }
 
     // Regra dos 14 dias: se a conta for de teste e já tiver passado de 14 dias, não permite ativar novos módulos
@@ -67,7 +88,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const modKey = String(targetModule).toLowerCase().trim();
     if (enabled) {
       if (!currentModules.includes(modKey)) {
         currentModules.push(modKey);
@@ -92,8 +112,8 @@ export async function POST(request: NextRequest) {
        VALUES ($1, $2, '0000000000', $3, 'qualificado', $4);`,
       [
         orgId,
-        user.email || 'Cliente',
-        user.email || 'cliente@agillex.com.br',
+        session.email || 'Cliente',
+        session.email || 'cliente@agillex.com.br',
         `Módulo ${modKey.toUpperCase()} ${enabled ? 'ativado' : 'desativado'} pelo cliente no painel`,
       ]
     );
@@ -104,6 +124,9 @@ export async function POST(request: NextRequest) {
       message: `Módulo ${targetModule} ${enabled ? 'ativado' : 'desativado'} com sucesso!`,
     });
   } catch (error) {
+    if ((error as Error)?.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     console.error('[Organizations Modules API] Falha ao atualizar módulos:', error);
     return NextResponse.json({ error: 'Falha interna ao atualizar módulos.' }, { status: 500 });
   }

@@ -7,7 +7,8 @@ import { Bot, Mail, Lock, Eye, EyeOff, Loader2, ArrowRight, ShieldCheck, AlertCi
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectPath = searchParams.get('redirect') || '/';
+  const rawRedirectPath = searchParams.get('redirect') || '/';
+  const redirectPath = rawRedirectPath.startsWith('/') && !rawRedirectPath.startsWith('//') ? rawRedirectPath : '/';
   const initialEmail = searchParams.get('email') || '';
 
   const [email, setEmail] = useState(initialEmail);

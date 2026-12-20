@@ -3,6 +3,8 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth';
 import { query } from '@/lib/db';
 import { SAAS_PLANS } from '@/types/pricing';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function GET(request: NextRequest) {
   await connection();
   try {
@@ -12,9 +14,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Entre na sua conta para consultar a contratação.' }, { status: 401 });
     }
 
-    const intentId = request.nextUrl.searchParams.get('intentId');
-    if (!intentId) {
-      return NextResponse.json({ error: 'intentId é obrigatório.' }, { status: 400 });
+    const intentId = request.nextUrl.searchParams.get('intentId')?.trim() || '';
+    if (!intentId || !UUID_REGEX.test(intentId)) {
+      return NextResponse.json({ error: 'intentId válido é obrigatório.' }, { status: 400 });
     }
 
     const result = await query(
@@ -32,7 +34,11 @@ export async function GET(request: NextRequest) {
     if (!result.rows[0]) {
       return NextResponse.json({ error: 'Contratação não encontrada.' }, { status: 404 });
     }
-    const plan = SAAS_PLANS[result.rows[0].plan_id];
+    const planId = result.rows[0].plan_id;
+    const plan =
+      typeof planId === 'string' && Object.prototype.hasOwnProperty.call(SAAS_PLANS, planId)
+        ? SAAS_PLANS[planId]
+        : undefined;
     if (!plan) {
       return NextResponse.json({ error: 'O plano desta contratação não está disponível.' }, { status: 500 });
     }

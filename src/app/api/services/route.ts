@@ -2,30 +2,24 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { initialServices } from '@/lib/mockData';
 import { syncServiceToScheduler, deleteServiceFromScheduler } from '@/lib/scheduler-sync';
+import {
+  assertSessionAndOrganization,
+  authErrorResponse,
+  extractOrgIdFromBody,
+  extractOrgIdFromQuery,
+} from '@/lib/authz';
 
-async function resolveOrganizationId(rawOrgId: string | null) {
-  if (!rawOrgId || rawOrgId === 'org-alllogic') {
-    const orgRes = await query("SELECT id FROM organizations WHERE slug = 'alllogic' OR id = 'a0000000-0000-0000-0000-000000000001' LIMIT 1;");
-    return orgRes.rows[0]?.id || 'a0000000-0000-0000-0000-000000000001';
-  }
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawOrgId)) {
-    return rawOrgId;
-  }
-  const orgRes = await query(
-    'SELECT id FROM organizations WHERE slug = $1 OR id::text = $1 LIMIT 1;',
-    [rawOrgId]
-  );
-  return orgRes.rows[0]?.id || 'a0000000-0000-0000-0000-000000000001';
-}
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(req: NextRequest) {
   try {
-    const { searchParams } = new URL(req.url);
-    const rawOrgId = searchParams.get('orgId') || searchParams.get('org_id') || searchParams.get('organizationId');
-    const orgId = await resolveOrganizationId(rawOrgId);
+    const rawOrgId = extractOrgIdFromQuery(new URL(req.url));
+    const { org } = await assertSessionAndOrganization(req, rawOrgId);
+    const orgId = org.organizationId;
 
     // Se for o workspace administrativo AllLogic, garantir serviços padrão do catálogo oficial
-    if (orgId === 'a0000000-0000-0000-0000-000000000001') {
+    if (org.organizationSlug === 'alllogic' || orgId === 'a0000000-0000-0000-0000-000000000001') {
       for (const srv of initialServices) {
         await query(
           `INSERT INTO services (
@@ -62,29 +56,48 @@ export async function GET(req: NextRequest) {
         orgId: s.orgId || orgId,
       })),
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    if ((error as { name?: string })?.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     console.error('[Services API] Erro ao buscar serviços:', error);
-    return NextResponse.json({ error: error.message || 'Erro interno' }, { status: 500 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Erro interno' },
+      { status: 500 }
+    );
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { id, name, price, durationMinutes = 30, description = '', orgId: rawOrgId, organizationId } = body;
+    const { id, name, price, durationMinutes = 30, description = '' } = body;
 
-    if (!name || name.trim() === '') {
+    const { org } = await assertSessionAndOrganization(req, extractOrgIdFromBody(body));
+    const orgId = org.organizationId;
+
+    if (typeof name !== 'string' || name.trim() === '') {
       return NextResponse.json({ error: 'O nome do serviço é obrigatório' }, { status: 400 });
     }
 
-    const orgId = await resolveOrganizationId(organizationId || rawOrgId);
-
-    const numPrice = typeof price === 'number' ? price : parseFloat(String(price).replace(/[^\d.,]/g, '').replace(',', '.')) || 0;
+    const numPrice =
+      typeof price === 'number'
+        ? price
+        : parseFloat(String(price ?? '').replace(/[^\d.,-]/g, '').replace(',', '.')) || 0;
     const numDuration = parseInt(String(durationMinutes), 10) || 30;
 
+    if (!Number.isFinite(numPrice) || numPrice < 0) {
+      return NextResponse.json({ error: 'O preço do serviço não pode ser negativo' }, { status: 400 });
+    }
+    if (!Number.isFinite(numDuration) || numDuration < 1 || numDuration > 1440) {
+      return NextResponse.json({ error: 'A duração do serviço deve estar entre 1 e 1440 minutos' }, { status: 400 });
+    }
+
+    const cleanDesc = typeof description === 'string' ? description.trim() : '';
+
     let res;
-    if (id && id.length === 36 && id.includes('-')) {
-      // Atualizar serviço existente
+    if (typeof id === 'string' && UUID_REGEX.test(id)) {
+      // Atualizar serviço existente restrito à organização autorizada
       res = await query(
         `UPDATE services
          SET name = $1,
@@ -93,8 +106,11 @@ export async function POST(req: NextRequest) {
              description = $4
          WHERE id = $5 AND organization_id = $6
          RETURNING id;`,
-        [name.trim(), numPrice, numDuration, description.trim(), id, orgId]
+        [name.trim(), numPrice, numDuration, cleanDesc, id, orgId]
       );
+      if (res.rows.length === 0) {
+        return NextResponse.json({ error: 'Serviço não encontrado neste workspace' }, { status: 404 });
+      }
     } else {
       // Criar novo serviço vinculado à organização ativa
       res = await query(
@@ -102,20 +118,18 @@ export async function POST(req: NextRequest) {
            organization_id, name, price, duration_minutes, description, is_active, created_at
          ) VALUES ($1, $2, $3, $4, $5, true, NOW())
          RETURNING id;`,
-        [orgId, name.trim(), numPrice, numDuration, description.trim()]
+        [orgId, name.trim(), numPrice, numDuration, cleanDesc]
       );
     }
 
     // Sincronizar automaticamente com a página pública da Agenda (alllogic_scheduler)
     try {
-      const orgSlugRes = await query('SELECT slug FROM organizations WHERE id = $1 LIMIT 1;', [orgId]);
-      const orgSlug = orgSlugRes.rows[0]?.slug;
-      if (orgSlug) {
-        await syncServiceToScheduler(orgSlug, {
+      if (org.organizationSlug) {
+        await syncServiceToScheduler(org.organizationSlug, {
           name: name.trim(),
           price: numPrice,
           durationMinutes: numDuration,
-          description: description.trim(),
+          description: cleanDesc,
           isActive: true,
         });
       }
@@ -127,42 +141,59 @@ export async function POST(req: NextRequest) {
       success: true,
       serviceId: res.rows[0]?.id,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    if ((error as { name?: string })?.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     console.error('[Services API] Erro ao salvar serviço:', error);
-    return NextResponse.json({ error: error.message || 'Erro interno' }, { status: 500 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Erro interno' },
+      { status: 500 }
+    );
   }
 }
 
 export async function DELETE(req: NextRequest) {
   try {
-    const { searchParams } = new URL(req.url);
-    const id = searchParams.get('id');
-    const rawOrgId = searchParams.get('orgId') || searchParams.get('org_id') || searchParams.get('organizationId');
-    const orgId = await resolveOrganizationId(rawOrgId);
+    const url = new URL(req.url);
+    const id = url.searchParams.get('id');
+    const { org } = await assertSessionAndOrganization(req, extractOrgIdFromQuery(url));
+    const orgId = org.organizationId;
 
-    if (!id) {
-      return NextResponse.json({ error: 'ID do serviço é obrigatório' }, { status: 400 });
+    if (!id || !UUID_REGEX.test(id)) {
+      return NextResponse.json({ error: 'ID do serviço inválido ou obrigatório' }, { status: 400 });
     }
 
-    // Obter nome antes de desativar para sincronizar desativação na Agenda pública
-    try {
-      const srvRes = await query('SELECT name, organization_id FROM services WHERE id = $1::uuid LIMIT 1;', [id]);
-      if (srvRes.rows[0]) {
-        const orgSlugRes = await query('SELECT slug FROM organizations WHERE id = $1 LIMIT 1;', [srvRes.rows[0].organization_id]);
-        const orgSlug = orgSlugRes.rows[0]?.slug;
-        if (orgSlug) {
-          await deleteServiceFromScheduler(orgSlug, srvRes.rows[0].name);
-        }
-      }
-    } catch (_) {}
-
-    await query(
-      'UPDATE services SET is_active = false WHERE id = $1::uuid AND ($2::uuid IS NULL OR organization_id = $2::uuid);',
+    const updated = await query(
+      `UPDATE services
+       SET is_active = false
+       WHERE id = $1::uuid AND organization_id = $2::uuid
+       RETURNING name;`,
       [id, orgId]
     );
+
+    if (updated.rows.length === 0) {
+      return NextResponse.json({ error: 'Serviço não encontrado neste workspace' }, { status: 404 });
+    }
+
+    // Sincronizar desativação na Agenda pública apenas após confirmar posse na organização
+    try {
+      if (org.organizationSlug && updated.rows[0]?.name) {
+        await deleteServiceFromScheduler(org.organizationSlug, updated.rows[0].name);
+      }
+    } catch {
+      // Falha de sincronização não reverte a desativação local
+    }
+
     return NextResponse.json({ success: true });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    if ((error as { name?: string })?.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     console.error('[Services API] Erro ao desativar serviço:', error);
-    return NextResponse.json({ error: error.message || 'Erro interno' }, { status: 500 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Erro interno' },
+      { status: 500 }
+    );
   }
 }

@@ -1,0 +1,80 @@
+services:
+  homologacao-postgres:
+    image: postgres:16-alpine
+    container_name: homologacao-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=homol_admin
+      - "POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?variavel obrigatoria ausente}"
+      - POSTGRES_DB=homologacao_db
+    volumes:
+      - homologacao_postgres_data:/var/lib/postgresql/data
+      - ./supabase/schema.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U homol_admin -d homologacao_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - homologacao-network
+
+  evolution-api:
+    image: evoapicloud/evolution-api:v2.3.7
+    container_name: evolution-api-homologacao
+    restart: unless-stopped
+    environment:
+      - SERVER_TYPE=http
+      - SERVER_PORT=8080
+      - SERVER_URL=${EVOLUTION_API_URL:-https://evolution-homologacao.alllogiconline.com.br}
+      - AUTHENTICATION_API_KEY
+      - DATABASE_ENABLED=true
+      - DATABASE_PROVIDER=postgresql
+      - "DATABASE_CONNECTION_URI=${DATABASE_CONNECTION_URI:?variavel obrigatoria ausente}"
+      - DATABASE_CLIENT_NAME=evolution_v2
+      - CACHE_REDIS_ENABLED=true
+      - CACHE_REDIS_URI=redis://homologacao-redis:6379/1
+      - CACHE_REDIS_PREFIX_KEY=evolution
+      - CONFIG_SESSION_PHONE_CLIENT=AllLogic Online
+      - CONFIG_SESSION_PHONE_NAME=AllLogic Atendimento
+      - QRCODE_LIMIT=30
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.evolution-api-homologacao.rule=Host(`evolution-homologacao.alllogiconline.com.br`)"
+      - "traefik.http.routers.evolution-api-homologacao.entrypoints=websecure"
+      - "traefik.http.routers.evolution-api-homologacao.tls.certresolver=letsencrypt"
+      - "traefik.http.services.evolution-api-homologacao.loadbalancer.server.port=8080"
+    networks:
+      - homologacao-network
+      - proxy
+    depends_on:
+      homologacao-postgres:
+        condition: service_healthy
+      homologacao-redis:
+        condition: service_healthy
+
+  homologacao-redis:
+    image: redis:7-alpine
+    container_name: homologacao-redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - homologacao-network
+
+volumes:
+  homologacao_postgres_data:
+
+networks:
+  homologacao-network:
+    driver: bridge
+  proxy:
+    external: true

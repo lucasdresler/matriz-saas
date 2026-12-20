@@ -527,11 +527,10 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
   };
 
   useEffect(() => {
-    if (activeOrgId) {
-      loadServices(activeOrgId);
-      loadAppointments(activeOrgId);
-    }
-  }, [activeOrgId]);
+    if (!workspaceReady || !activeOrgId || activeOrgId === 'org-alllogic') return;
+    loadServices(activeOrgId);
+    loadAppointments(activeOrgId);
+  }, [workspaceReady, activeOrgId]);
 
   // Estados para Configuração do Cérebro da IA & RAG (n8n & Banco)
   const [systemPrompt, setSystemPrompt] = useState<string>('');
@@ -544,8 +543,9 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
 
   // Carregar Configurações do Agente do Backend (/api/agent-config)
   useEffect(() => {
+    if (!workspaceReady || !activeOrgId || activeOrgId === 'org-alllogic') return;
     let isMounted = true;
-    fetch(`/api/agent-config?orgId=${activeOrgId}`)
+    fetch(`/api/agent-config?orgId=${encodeURIComponent(activeOrgId)}`)
       .then((r) => r.json())
       .then((data) => {
         if (!isMounted) return;
@@ -888,6 +888,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          orgId: activeOrgId,
           customerName: simName,
           customerPhone: simPhone,
           value: simValue,
@@ -930,6 +931,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          orgId: activeOrgId,
           customerName: repSimName,
           customerPhone: repSimPhone,
           serviceName: repSimService,
@@ -970,6 +972,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          orgId: activeOrgId,
           authorName: reviewAuthor,
           rating: reviewRating,
           comment: reviewComment,

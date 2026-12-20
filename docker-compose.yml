@@ -9,15 +9,51 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3000
-      - DATABASE_URL=postgresql://matriz_admin:REDACTED_SECRET@postgres:5432/matriz_db?schema=public
+      # Fornecida via ambiente de execução / .env.production. Nenhuma connection string
+      # com credenciais é inserida diretamente neste arquivo.
+      - DATABASE_URL
       - NEXT_PUBLIC_EVOLUTION_API_URL=https://evolution.alllogiconline.com.br
       - EVOLUTION_API_URL=https://evolution.alllogiconline.com.br
-      - EVOLUTION_API_KEY=REDACTED_SECRET
+      - EVOLUTION_API_KEY
       - EVOLUTION_INSTANCE_NAME=agillex-homologacao
+      # --- Variáveis obrigatórias da aplicação (ETAPA 5 - P5) ---
+      # Fornecidas via ambiente de execução / .env.production. Nenhum segredo é
+      # inserido diretamente neste arquivo.
+      - AUTH_SECRET
+      - ASAAS_API_KEY
+      - ASAAS_WEBHOOK_TOKEN
+      # Integração de comissões AllLogic Partners (habilitada somente quando
+      # URL e segredo compartilhado estiverem configurados no ambiente).
+      - ALLLOGIC_PARTNERS_WEBHOOK_URL
+      - ALLLOGIC_PARTNERS_WEBHOOK_SECRET
+      - ALLLOGIC_PARTNERS_LEAD_LOOKUP_URL
+      - ALLLOGIC_PARTNERS_LEAD_CONVERSION_URL
+      - API_SECRET_KEY
+      - WHM_HOST
+      - WHM_PORT
+      - WHM_USER
+      - WHM_API_TOKEN
+      - HUB_WEBHOOK_SECRET
+      - DEFAULT_TRIAL_PASSWORD
+      - ADMIN_EMAIL
+      - ADMIN_PASSWORD
+      # Intervalo (segundos) entre execucoes do trabalhador de recuperacao
+      # de eventos WhatsApp abandonados (padrao 300s quando ausente).
+      - WEBHOOK_RECOVERY_INTERVAL_SECONDS
     volumes:
       - .env.production:/app/.env.production:ro
+    # Healthcheck com node (disponivel na imagem node:20-alpine). Nao depende
+    # de curl/wget, que nao estao presentes no runner standalone do Next.js.
+    healthcheck:
+      test: ['CMD', 'node', '-e', 'require("http").get("http://localhost:3000/",r=>{let d="";r.on("data",c=>d+=c);r.on("end",()=>process.exit(r.statusCode>=200&&r.statusCode<400?0:1))}).on("error",()=>process.exit(1))']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       evolution-api:
         condition: service_started
@@ -40,11 +76,12 @@ services:
       - SERVER_TYPE=http
       - SERVER_PORT=8080
       - SERVER_URL=https://wa.alllogiconline.com.br
-      - AUTHENTICATION_API_KEY=REDACTED_SECRET
-      # Banco de dados para Evolution API
+      # Chave de autenticação da Evolution API fornecida via ambiente de execução.
+      - AUTHENTICATION_API_KEY
+      # Banco de dados para Evolution API (connection string via ambiente de execução).
       - DATABASE_ENABLED=true
       - DATABASE_PROVIDER=postgresql
-      - DATABASE_CONNECTION_URI=postgresql://matriz_admin:REDACTED_SECRET@postgres:5432/matriz_db?schema=evolution
+      - DATABASE_CONNECTION_URI
       - DATABASE_CLIENT_NAME=evolution_v2
       # Cache e Fila com Redis
       - CACHE_REDIS_ENABLED=true
@@ -74,11 +111,12 @@ services:
     image: postgres:16-alpine
     container_name: matriz-postgres
     restart: always
-    ports:
-      - "5432:5432"
+    # NAO expor 5432 ao host: acessivel apenas pela rede interna matriz-network.
+    # A comunicacao entre containers (matriz-saas, evolution-api) e feita pelo
+    # nome do serviço na porta 5432 interna.
     environment:
       - POSTGRES_USER=matriz_admin
-      - POSTGRES_PASSWORD=REDACTED_SECRET
+      - POSTGRES_PASSWORD
       - POSTGRES_DB=matriz_db
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -88,6 +126,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+      start_period: 10s
     networks:
       - matriz-network
 
@@ -96,10 +135,15 @@ services:
     image: redis:7-alpine
     container_name: matriz-redis
     restart: always
-    ports:
-      - "6379:6379"
+    # NAO expor 6379 ao host: acessivel apenas pela rede interna matriz-network.
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
     networks:
       - matriz-network
 

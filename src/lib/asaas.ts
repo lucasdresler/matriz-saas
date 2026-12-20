@@ -69,15 +69,15 @@ export interface AsaasPaymentResponse {
   id: string;
   status?: string;
   value?: number;
+  description?: string;
+  externalReference?: string;
   clientPaymentDate?: string;
   bankSlipUrl?: string;
   invoiceUrl?: string;
   [key: string]: unknown;
 }
 
-function getEnvVariable(name: string): string {
-  return process.env[name] || '';
-}
+import { requireEnv } from '@/lib/env';
 
 export class AsaasService {
   private apiKey: string;
@@ -85,25 +85,30 @@ export class AsaasService {
   private isConfigured: boolean;
 
   constructor() {
-    this.apiKey = getEnvVariable('ASAAS_API_KEY');
-    const env = getEnvVariable('ASAAS_ENVIRONMENT') || 'sandbox';
+    this.apiKey = '';
+    this.baseUrl = 'https://sandbox.asaas.com/api/v3';
+    this.isConfigured = false;
+  }
+
+  private ensureConfigured(): void {
+    if (this.isConfigured) {
+      return;
+    }
+    this.apiKey = requireEnv('ASAAS_API_KEY');
+    const env = process.env.ASAAS_ENVIRONMENT || 'sandbox';
     this.baseUrl =
       env === 'production'
         ? 'https://api.asaas.com/v3'
         : 'https://sandbox.asaas.com/api/v3';
-    this.isConfigured = Boolean(this.apiKey && this.apiKey !== 'sua_chave_asaas_aqui');
+    this.isConfigured = true;
   }
 
   hasCredentials(): boolean {
-    return this.isConfigured;
+    return Boolean(process.env.ASAAS_API_KEY);
   }
 
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-    if (!this.isConfigured) {
-      console.warn(`[AsaasService] Chave de API não configurada. Executando em modo de simulação para ${endpoint}`);
-      return this.mockResponse<T>(endpoint);
-    }
-
+    this.ensureConfigured();
     const response = await fetch(`${this.baseUrl}${endpoint}`, {
       ...options,
       headers: {
@@ -126,6 +131,7 @@ export class AsaasService {
    * Cria ou localiza um cliente existente pelo CPF/CNPJ ou e-mail
    */
   async createOrUpdateCustomer(input: AsaasCustomerInput): Promise<{ id: string }> {
+    this.ensureConfigured();
     const cleanCpfCnpj = input.cpfCnpj.replace(/\D/g, '');
 
     if (this.isConfigured) {
@@ -225,50 +231,6 @@ export class AsaasService {
    */
   async getPayment(paymentId: string): Promise<AsaasPaymentResponse> {
     return this.request<AsaasPaymentResponse>(`/payments/${paymentId}`);
-  }
-
-  /**
-   * Simulação local robusta para testes e ambiente de homologação
-   */
-  private mockResponse<T>(endpoint: string): T {
-    const timestamp = Date.now();
-    const id = `mock_${timestamp}`;
-
-    if (endpoint.startsWith('/customers')) {
-      return { id: `cus_${timestamp}`, name: 'Cliente Simulado', email: 'cliente@exemplo.com' } as unknown as T;
-    }
-
-    if (endpoint.startsWith('/subscriptions')) {
-      return {
-        id: `sub_${timestamp}`,
-        status: 'ACTIVE',
-        value: 99.9,
-        cycle: 'MONTHLY',
-        nextDueDate: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
-      } as unknown as T;
-    }
-
-    if (endpoint.includes('/pixQrCode')) {
-      return {
-        encodedImage: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-        payload: `00020101021226840014br.gov.bcb.pix2562alllogic-pix-mock-${timestamp}5204000053039865802BR5920AllLogic Online6009Sao Paulo62070503***6304ABCD`,
-        expirationDate: new Date(Date.now() + 86400000).toISOString(),
-      } as unknown as T;
-    }
-
-    if (endpoint.startsWith('/payments')) {
-      return {
-        id: `pay_${timestamp}`,
-        status: 'PENDING',
-        value: 99.9,
-        netValue: 98.91,
-        billingType: 'PIX',
-        bankSlipUrl: `https://sandbox.asaas.com/b/pdf/${timestamp}`,
-        invoiceUrl: `https://sandbox.asaas.com/i/${timestamp}`,
-      } as unknown as T;
-    }
-
-    return { id, status: 'SUCCESS' } as unknown as T;
   }
 }
 

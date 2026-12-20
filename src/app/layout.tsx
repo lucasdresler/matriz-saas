@@ -1,7 +1,30 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import RootLayoutClient from "./RootLayoutClient";
+import { startWhatsappRecoveryScheduler } from "@/lib/workers/whatsapp-recovery-worker";
+import { startAsaasRecoveryScheduler } from "@/lib/workers/asaas-recovery-worker";
+import { startAsaasOutboxScheduler } from "@/lib/workers/asaas-outbox-worker";
 import "./globals.css";
+
+/**
+ * Inicializa os trabalhadores operacionais apenas em tempo de execução do
+ * servidor (Next.js standalone / `next start`).
+ *
+ * W-2: não inicia nenhum worker durante `next build`. O Next.js define
+ * `NEXT_PHASE = 'phase-production-build'` durante a construção, de modo que
+ * os módulos do lado do servidor podem ser importados para análise/pré-render
+ * sem configurar timers, ouvintes de sinal nem abrir conexões de banco em um
+ * processo efêmero. A inicialização é preservada no processo de servidor
+ * apropriado (produção/homologação/desenvolvimento).
+ *
+ * Cada trabalhador é idempotente (flag `started`) e não depende da chegada
+ * de novos webhooks.
+ */
+if (typeof process !== 'undefined' && process.env.NEXT_PHASE !== 'phase-production-build') {
+  startWhatsappRecoveryScheduler();
+  startAsaasRecoveryScheduler();
+  startAsaasOutboxScheduler();
+}
 
 export const metadata: Metadata = {
   title: "Agillex Hub | Engenharia de Soluções Digitais & Atendimento IA",

@@ -1,7 +1,12 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { assertSession, assertOrganization, authErrorResponse } from '@/lib/authz';
+import {
+  assertSession,
+  assertOrganization,
+  authErrorResponse,
+  extractOrgIdFromBody,
+} from '@/lib/authz';
 
 export const OFFICIAL_N8N_SYSTEM_PROMPT = `Você é o canal oficial de atendimento da AllLogic Online — Engenharia de Soluções Digitais.
 
@@ -189,9 +194,9 @@ export async function GET(req: NextRequest) {
       orgId = credential.organizationId;
     } else {
       // --- Caminho de usuário autenticado: sessão obrigatória + organização da sessão ---
-      // organizationId enviado pelo cliente é ignorado: a organização vem sempre da sessão.
+      // Quando informado rawOrgId, é validado contra os vínculos do usuário (ou super_admin).
       const session = await assertSession(req);
-      const org = await assertOrganization(session.userId);
+      const org = await assertOrganization(session.userId, rawOrgId);
       orgId = org.organizationId;
     }
 
@@ -252,12 +257,12 @@ export async function GET(req: NextRequest) {
       config,
     });
   } catch (error: any) {
-    if (error.name === 'AuthError') {
+    if (error?.name === 'AuthError') {
       return authErrorResponse(error);
     }
     console.error('[AgentConfig API] Erro ao buscar configuração do agente:', error);
     return NextResponse.json(
-      { error: error.message || 'Erro interno ao buscar configuração do agente.' },
+      { error: error?.message || 'Erro interno ao buscar configuração do agente.' },
       { status: 500 }
     );
   }
@@ -265,13 +270,11 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    // --- Caminho de usuário autenticado: sessão obrigatória + organização da sessão ---
-    const { org } = await assertSessionAndOrganization(req);
-
     const body = await req.json();
     const { systemPrompt, toneOfVoice = 'amigavel', followupDelay = 120 } = body;
 
-    // organizationId do cliente é ignorado: a organização vem sempre da sessão.
+    // --- Caminho de usuário autenticado: sessão obrigatória + validação da organização ---
+    const { org } = await assertSessionAndOrganization(req, extractOrgIdFromBody(body));
     const orgId = org.organizationId;
 
     if (!systemPrompt || typeof systemPrompt !== 'string' || systemPrompt.trim() === '') {
@@ -281,8 +284,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const numDelay = parseInt(String(followupDelay), 10) || 120;
-    const cleanTone = String(toneOfVoice).trim() || 'amigavel';
+    const parsedDelay = parseInt(String(followupDelay), 10);
+    const numDelay = Number.isFinite(parsedDelay) ? Math.min(Math.max(parsedDelay, 1), 10080) : 120;
+    const cleanTone = String(toneOfVoice || 'amigavel').trim().slice(0, 50) || 'amigavel';
 
     // Gravação persistente no banco PostgreSQL, restrita à organização do usuário logado.
     const res = await query(
@@ -319,12 +323,12 @@ export async function POST(req: NextRequest) {
       config: saved,
     });
   } catch (error: any) {
-    if (error.name === 'AuthError') {
+    if (error?.name === 'AuthError') {
       return authErrorResponse(error);
     }
     console.error('[AgentConfig API] Erro ao salvar configuração do agente:', error);
     return NextResponse.json(
-      { error: error.message || 'Erro interno ao salvar configurações do agente.' },
+      { error: error?.message || 'Erro interno ao salvar configurações do agente.' },
       { status: 500 }
     );
   }
@@ -332,12 +336,13 @@ export async function POST(req: NextRequest) {
 
 /**
  * Exige sessão de usuário autenticado e resolve a organização ativa a partir
- * da sessão (nunca do parâmetro enviado pelo cliente).
+ * da sessão (validando explicitOrgId contra memberships ou super_admin).
  */
 async function assertSessionAndOrganization(
-  req: NextRequest
+  req: NextRequest,
+  explicitOrgId?: string | null
 ): Promise<{ session: { userId: string; email?: string }; org: { organizationId: string; organizationSlug: string; userRole: string } }> {
   const session = await assertSession(req);
-  const org = await assertOrganization(session.userId);
+  const org = await assertOrganization(session.userId, explicitOrgId);
   return { session, org };
 }

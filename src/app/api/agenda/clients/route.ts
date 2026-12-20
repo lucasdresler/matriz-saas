@@ -2,33 +2,23 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { ensureAgendaTables } from '@/lib/agenda-db';
 import { getSchedulerPool } from '@/lib/scheduler-sync';
-
-async function resolveOrganization(rawOrgId: string | null) {
-  if (!rawOrgId || rawOrgId === 'org-alllogic') {
-    const orgRes = await query("SELECT id, slug, name FROM organizations WHERE slug = 'alllogic' OR id = 'a0000000-0000-0000-0000-000000000001' LIMIT 1;");
-    if (orgRes.rows[0]) return orgRes.rows[0];
-  }
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawOrgId || '')) {
-    const orgRes = await query('SELECT id, slug, name FROM organizations WHERE id = $1 LIMIT 1;', [rawOrgId]);
-    if (orgRes.rows[0]) return orgRes.rows[0];
-  }
-  const orgRes = await query(
-    'SELECT id, slug, name FROM organizations WHERE slug = $1 OR id::text = $1 LIMIT 1;',
-    [rawOrgId]
-  );
-  return orgRes.rows[0] || null;
-}
+import {
+  assertSessionAndOrganization,
+  authErrorResponse,
+  extractOrgIdFromBody,
+  extractOrgIdFromQuery,
+} from '@/lib/authz';
 
 export async function GET(req: NextRequest) {
   try {
+    const { org } = await assertSessionAndOrganization(
+      req,
+      extractOrgIdFromQuery(new URL(req.url))
+    );
     await ensureAgendaTables();
-    const { searchParams } = new URL(req.url);
-    const rawOrgId = searchParams.get('orgId') || searchParams.get('org_id');
-    const org = await resolveOrganization(rawOrgId);
 
-    if (!org) {
-      return NextResponse.json({ error: 'Organização não encontrada' }, { status: 404 });
-    }
+    const orgId = org.organizationId;
+    const orgSlug = org.organizationSlug;
 
     const clientsRes = await query(
       `SELECT 
@@ -40,16 +30,16 @@ export async function GET(req: NextRequest) {
        WHERE l.organization_id = $1
        GROUP BY l.id, l.name, l.phone, l.email, l.status, l.created_at
        ORDER BY l.created_at DESC;`,
-      [org.id]
+      [orgId]
     );
 
     const clients = [...clientsRes.rows];
 
     // Mesclar clientes da base scheduler
     try {
-      if (org.slug) {
+      if (orgSlug) {
         const pool = getSchedulerPool();
-        const estRes = await pool.query('SELECT id FROM estabelecimento WHERE slug = $1 LIMIT 1;', [org.slug]);
+        const estRes = await pool.query('SELECT id FROM estabelecimento WHERE slug = $1 LIMIT 1;', [orgSlug]);
         const estId = estRes.rows[0]?.id;
         if (estId) {
           const cliRes = await pool.query(
@@ -85,6 +75,9 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ success: true, clients });
   } catch (error: any) {
+    if (error.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     console.error('[Agenda Clients GET] Erro:', error);
     return NextResponse.json({ error: error.message || 'Erro interno' }, { status: 500 });
   }
@@ -92,40 +85,46 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    await ensureAgendaTables();
     const body = await req.json();
-    const { id, organizationId, name, phone = '', email = '' } = body;
+    const { org } = await assertSessionAndOrganization(req, extractOrgIdFromBody(body));
+    await ensureAgendaTables();
+    const { id, name, phone = '', email = '' } = body;
 
-    if (!name || !name.trim()) {
+    // organizationId do cliente é ignorado: a organização vem sempre da sessão.
+    const orgId = org.organizationId;
+    const orgSlug = org.organizationSlug;
+
+    if (typeof name !== 'string' || !name.trim()) {
       return NextResponse.json({ error: 'O nome do cliente é obrigatório' }, { status: 400 });
     }
 
-    const org = await resolveOrganization(organizationId);
-    if (!org) {
-      return NextResponse.json({ error: 'Organização não encontrada' }, { status: 404 });
-    }
-
     const cleanName = name.trim();
-    const cleanPhone = phone.trim();
-    const cleanEmail = email.trim();
+    const cleanPhone = typeof phone === 'string' ? phone.trim() : '';
+    const cleanEmail = typeof email === 'string' ? email.trim() : '';
     const isNumericId = /^\d+$/.test(String(id || '').trim());
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id || '').trim());
 
     if (isNumericId) {
+      let updatedSchedulerClient = false;
       try {
         const pool = getSchedulerPool();
-        const estRes = await pool.query('SELECT id FROM estabelecimento WHERE slug = $1 LIMIT 1;', [org.slug]);
+        const estRes = await pool.query('SELECT id FROM estabelecimento WHERE slug = $1 LIMIT 1;', [orgSlug]);
         const estId = estRes.rows[0]?.id;
         if (estId) {
-          await pool.query(
+          const updSched = await pool.query(
             `UPDATE cliente
              SET nome = $1, telefone = $2, email = $3
-             WHERE id = $4 AND estabelecimento_id = $5;`,
-            [cleanName, cleanPhone, cleanEmail, parseInt(id, 10), estId]
+             WHERE id = $4 AND estabelecimento_id = $5
+             RETURNING id;`,
+            [cleanName, cleanPhone, cleanEmail, parseInt(String(id), 10), estId]
           );
+          updatedSchedulerClient = updSched.rows.length > 0;
         }
       } catch (err: any) {
         console.warn('[Agenda Clients POST] Falha ao atualizar scheduler:', err?.message || err);
+      }
+      if (!updatedSchedulerClient) {
+        return NextResponse.json({ error: 'Cliente não encontrado neste estabelecimento' }, { status: 404 });
       }
       return NextResponse.json({ success: true, client: { id, name: cleanName, phone: cleanPhone, email: cleanEmail } });
     } else if (isUuid) {
@@ -138,7 +137,7 @@ export async function POST(req: NextRequest) {
              updated_at = NOW()
          WHERE id = $4 AND organization_id = $5
          RETURNING id, name, phone, email;`,
-        [cleanName, cleanPhone, cleanEmail, id, org.id]
+        [cleanName, cleanPhone, cleanEmail, id, orgId]
       );
 
       if (updateRes.rows.length === 0) {
@@ -155,12 +154,15 @@ export async function POST(req: NextRequest) {
            $1, $2, $3, $3, $4, 'cliente', NOW(), NOW()
          )
          RETURNING id, name, phone, email;`,
-        [org.id, cleanName, cleanPhone, cleanEmail]
+        [orgId, cleanName, cleanPhone, cleanEmail]
       );
 
       return NextResponse.json({ success: true, client: insertRes.rows[0] });
     }
   } catch (error: any) {
+    if (error.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     console.error('[Agenda Clients POST] Erro:', error);
     return NextResponse.json({ error: error.message || 'Erro interno' }, { status: 500 });
   }
@@ -168,49 +170,52 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    const url = new URL(req.url);
+    const { org } = await assertSessionAndOrganization(req, extractOrgIdFromQuery(url));
     await ensureAgendaTables();
-    const { searchParams } = new URL(req.url);
-    const id = (searchParams.get('id') || '').trim();
-    const rawOrgId = searchParams.get('orgId') || searchParams.get('org_id');
-    const org = await resolveOrganization(rawOrgId);
+    const id = (url.searchParams.get('id') || '').trim();
+
+    // orgId vem da sessão (ou org validada para o usuário).
+    const orgId = org.organizationId;
+    const orgSlug = org.organizationSlug;
 
     if (!id) {
       return NextResponse.json({ error: 'ID do cliente inválido ou obrigatório' }, { status: 400 });
     }
 
-    if (!org) {
-      return NextResponse.json({ error: 'Organização não encontrada' }, { status: 404 });
-    }
-
     const isNumericId = /^\d+$/.test(id);
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    if (!isNumericId && !isUuid) {
+      return NextResponse.json({ error: 'Formato de ID de cliente inválido' }, { status: 400 });
+    }
 
     let clientPhone = '';
-    let clientEmail = '';
+    let deletedLocal = false;
+    let deletedScheduler = false;
 
     // 1. Se for UUID (matriz_db.leads)
     if (isUuid) {
       const leadRes = await query(
-        'SELECT phone, email FROM leads WHERE id = $1::uuid AND organization_id = $2 LIMIT 1;',
-        [id, org.id]
+        'SELECT phone FROM leads WHERE id = $1::uuid AND organization_id = $2 LIMIT 1;',
+        [id, orgId]
       );
       if (leadRes.rows[0]) {
         clientPhone = leadRes.rows[0].phone || '';
-        clientEmail = leadRes.rows[0].email || '';
       }
 
       try {
-        await query('DELETE FROM appointments WHERE lead_id = $1::uuid;', [id]);
-      } catch (_) {}
+        await query('DELETE FROM appointments WHERE lead_id = $1::uuid AND organization_id = $2;', [id, orgId]);
+      } catch {}
 
       try {
-        await query('DELETE FROM chat_messages WHERE lead_id = $1::uuid;', [id]);
-      } catch (_) {}
+        await query('DELETE FROM chat_messages WHERE lead_id = $1::uuid AND organization_id = $2;', [id, orgId]);
+      } catch {}
 
-      await query(
-        'DELETE FROM leads WHERE id = $1::uuid AND organization_id = $2;',
-        [id, org.id]
+      const delLead = await query(
+        'DELETE FROM leads WHERE id = $1::uuid AND organization_id = $2 RETURNING id;',
+        [id, orgId]
       );
+      deletedLocal = delLead.rows.length > 0;
     }
 
     // 2. Se for ID numérico (alllogic_scheduler.cliente) ou tivermos o telefone
@@ -218,19 +223,18 @@ export async function DELETE(req: NextRequest) {
       const schedulerPool = getSchedulerPool();
       const estRes = await schedulerPool.query(
         'SELECT id FROM estabelecimento WHERE slug = $1 LIMIT 1;',
-        [org.slug]
+        [orgSlug]
       );
       const estId = estRes.rows[0]?.id;
 
       if (estId) {
         if (isNumericId) {
           const cliRes = await schedulerPool.query(
-            'SELECT telefone, email FROM cliente WHERE id = $1 AND estabelecimento_id = $2 LIMIT 1;',
+            'SELECT telefone FROM cliente WHERE id = $1 AND estabelecimento_id = $2 LIMIT 1;',
             [parseInt(id, 10), estId]
           );
           if (cliRes.rows[0]) {
             clientPhone = cliRes.rows[0].telefone || clientPhone;
-            clientEmail = cliRes.rows[0].email || clientEmail;
           }
 
           // Remover agendamentos vinculados ao cliente no scheduler
@@ -247,10 +251,11 @@ export async function DELETE(req: NextRequest) {
             [parseInt(id, 10), clientPhone, estId]
           );
 
-          await schedulerPool.query(
-            'DELETE FROM cliente WHERE id = $1 AND estabelecimento_id = $2;',
+          const delCli = await schedulerPool.query(
+            'DELETE FROM cliente WHERE id = $1 AND estabelecimento_id = $2 RETURNING id;',
             [parseInt(id, 10), estId]
           );
+          deletedScheduler = delCli.rows.length > 0;
         } else if (clientPhone) {
           // Se for UUID mas identificamos o telefone, limpar também do scheduler
           await schedulerPool.query(
@@ -284,18 +289,25 @@ export async function DELETE(req: NextRequest) {
           `SELECT id FROM leads 
            WHERE organization_id = $1 
              AND (phone = $2 OR regexp_replace(phone, '\\D', '', 'g') = $3);`,
-          [org.id, clientPhone, cleanPhone]
+          [orgId, clientPhone, cleanPhone]
         );
         for (const ml of matchingLeads.rows) {
-          await query('DELETE FROM appointments WHERE lead_id = $1::uuid;', [ml.id]);
-          await query('DELETE FROM chat_messages WHERE lead_id = $1::uuid;', [ml.id]);
-          await query('DELETE FROM leads WHERE id = $1::uuid;', [ml.id]);
+          await query('DELETE FROM appointments WHERE lead_id = $1::uuid AND organization_id = $2;', [ml.id, orgId]);
+          await query('DELETE FROM chat_messages WHERE lead_id = $1::uuid AND organization_id = $2;', [ml.id, orgId]);
+          await query('DELETE FROM leads WHERE id = $1::uuid AND organization_id = $2;', [ml.id, orgId]);
         }
-      } catch (_) {}
+      } catch {}
+    }
+
+    if ((isUuid && !deletedLocal) || (isNumericId && !deletedScheduler)) {
+      return NextResponse.json({ error: 'Cliente não encontrado neste workspace' }, { status: 404 });
     }
 
     return NextResponse.json({ success: true, id });
   } catch (error: any) {
+    if (error.name === 'AuthError') {
+      return authErrorResponse(error);
+    }
     console.error('[Agenda Clients DELETE] Erro:', error);
     return NextResponse.json({ error: error.message || 'Erro interno' }, { status: 500 });
   }
