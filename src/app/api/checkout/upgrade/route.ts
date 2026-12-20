@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { asaasService } from '@/lib/asaas';
 import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth';
 import { query, withTransaction } from '@/lib/db';
-import { SAAS_PLANS } from '@/types/pricing';
+import { getPlanPrice, SAAS_PLANS } from '@/types/pricing';
 
 const BILLING_CYCLES = new Set(['monthly', 'yearly']);
 
@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
       const subscription = await asaasService.createSubscription({
         customer: customer.id,
         billingType: 'CREDIT_CARD',
-        value: cycle === 'yearly' ? plan.annualTotal : plan.priceMonthly,
+        value: getPlanPrice(plan, cycle as 'monthly' | 'yearly'),
         nextDueDate: new Date().toISOString().slice(0, 10),
         cycle: cycle === 'yearly' ? 'YEARLY' : 'MONTHLY',
         description: `Assinatura ${plan.name} (${cycle === 'yearly' ? 'Anual' : 'Mensal'}) - Agillex`,

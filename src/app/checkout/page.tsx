@@ -19,7 +19,7 @@ import {
   Zap,
   Server,
 } from 'lucide-react';
-import { SAAS_PLANS, PlanConfig, ModuleType, BillingCycle, BillingMethod } from '@/types/pricing';
+import { getPlanPrice, SAAS_PLANS, PlanConfig, ModuleType, BillingCycle, BillingMethod } from '@/types/pricing';
 import './checkout.css';
 import AgillexNavbar from './components/AgillexNavbar';
 import AgillexFooter from './components/AgillexFooter';
@@ -217,7 +217,7 @@ function CheckoutContent() {
     availablePlans[0] ||
     SAAS_PLANS['combo'];
   const isYearly = cycle === 'yearly';
-  const totalPrice = isYearly ? currentPlan.annualTotal : currentPlan.priceMonthly;
+  const totalPrice = getPlanPrice(currentPlan, cycle);
 
   // Polling para checagem do PIX com suporte a provisionamento de hospedagem
   useEffect(() => {

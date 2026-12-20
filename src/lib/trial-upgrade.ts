@@ -1,5 +1,5 @@
 import { withTransaction } from '@/lib/db';
-import { SAAS_PLANS } from '@/types/pricing';
+import { getPlanIncludedModules, SAAS_PLANS } from '@/types/pricing';
 
 const UPGRADE_REFERENCE_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -60,9 +60,13 @@ export async function activatePaidTrialUpgrade(input: {
 
     await client.query(
       `UPDATE public.organizations
-       SET plan = $1, updated_at = NOW()
-       WHERE id = $2 AND slug <> 'alllogic';`,
-      [plan.name, intent.organization_id]
+       SET plan = $1,
+           enabled_modules = ARRAY(
+             SELECT DISTINCT m FROM unnest(COALESCE(enabled_modules, ARRAY[]::text[]) || $2::text[]) AS m
+           ),
+           updated_at = NOW()
+       WHERE id = $3 AND slug <> 'alllogic';`,
+      [plan.name, getPlanIncludedModules(plan), intent.organization_id]
     );
     await client.query(
       `UPDATE public.agillex_checkout_intents

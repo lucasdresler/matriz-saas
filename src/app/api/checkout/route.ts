@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { asaasService } from '@/lib/asaas';
-import { SAAS_PLANS } from '@/types/pricing';
+import { getPlanIncludedModules, getPlanPrice, SAAS_PLANS } from '@/types/pricing';
 import { whmService } from '@/lib/whm';
 import { notificationService } from '@/lib/notifications';
 import { generateTemporaryPassword, hashPassword } from '@/lib/auth';
@@ -152,16 +152,11 @@ export async function POST(request: Request) {
               }
             }
 
-            const requestedModule = (plan.module || 'agenda').toLowerCase().trim();
-            if (requestedModule === 'combo') {
-              currentModules = ['agenda', 'atendimento', 'crm', 'cobranca', 'reputacao', 'ged'];
+            const includedModules = getPlanIncludedModules(plan);
+            if (plan.module === 'combo') {
+              currentModules = includedModules;
             } else {
-              if (!currentModules.includes(requestedModule)) {
-                currentModules.push(requestedModule);
-              }
-              if (requestedModule === 'atendimento' && !currentModules.includes('crm')) {
-                currentModules.push('crm');
-              }
+              currentModules = Array.from(new Set([...currentModules, ...includedModules]));
             }
 
             await client.query(
@@ -212,9 +207,7 @@ export async function POST(request: Request) {
             }
           }
 
-          const initialModules = plan.module === 'combo'
-            ? ['agenda', 'atendimento', 'crm', 'cobranca', 'reputacao', 'ged']
-            : (plan.module === 'atendimento' ? ['atendimento', 'crm'] : [plan.module || 'agenda']);
+          const initialModules = getPlanIncludedModules(plan);
 
           const orgRes = await client.query(
             `INSERT INTO public.organizations (name, slug, category, plan, whatsapp_phone, enabled_modules)
@@ -372,7 +365,7 @@ export async function POST(request: Request) {
     });
 
     const isYearly = cycle === 'yearly';
-    const amount = isYearly ? plan.annualTotal : plan.priceMonthly;
+    const amount = getPlanPrice(plan, cycle);
     const description =
       plan.module === 'hospedagem'
         ? `Hospedagem AllLogic - ${plan.name} (${isYearly ? 'Anual' : 'Mensal'})${domain ? ` - Domínio: ${domain}` : ''}`
