@@ -348,6 +348,21 @@ export async function POST(request: Request) {
       });
     }
 
+    // Rejeita parâmetros de cobrança inválidos antes de qualquer chamada externa ao Asaas.
+    if (cycle !== 'monthly' && cycle !== 'yearly') {
+      return checkoutJson(request,
+        { error: 'Ciclo de cobrança inválido.' },
+        { status: 400 }
+      );
+    }
+
+    if (billingMethod !== 'CREDIT_CARD' && billingMethod !== 'PIX' && billingMethod !== 'BOLETO') {
+      return checkoutJson(request,
+        { error: 'Forma de pagamento não suportada.' },
+        { status: 400 }
+      );
+    }
+
     if (!cpfCnpj) {
       return checkoutJson(request,
         { error: 'CPF ou CNPJ é obrigatório para emissão da cobrança/assinatura.' },
