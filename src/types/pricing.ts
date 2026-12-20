@@ -18,13 +18,14 @@ export interface PlanConfig {
   freeDomain?: boolean;
   storage?: string;
   sitesLimit?: number;
+  includedModules?: string[];
 }
 
 export const SAAS_PLANS: Record<string, PlanConfig> = {
   // --- Agillex Atende ---
   'starter': {
     id: 'starter',
-    name: 'Atende Starter',
+    name: 'Atende Start',
     module: 'atendimento',
     badge: 'Autônomos e Pequenos Negócios',
     tagline: 'Ideal para profissionais autônomos, estúdios e consultórios.',
@@ -56,6 +57,27 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
       'Compreensão de áudios de voz e mensagens de texto',
       'Transbordo automático para atendente humano',
       'Prioridade de suporte e configuração guiada',
+    ],
+  },
+
+  'atende-combo': {
+    id: 'atende-combo',
+    name: 'Atende Combo',
+    module: 'atendimento',
+    badge: 'Combo Completo',
+    tagline: 'Atendimento inteligente com IA combinado ao Agillex Agenda Pro para equipes de até 5 profissionais.',
+    priceMonthly: 249.90,
+    priceYearlyMonthly: 199.90,
+    annualTotal: 2398.80,
+    conversationsLimit: 2000,
+    professionalsLimit: 5,
+    includedModules: ['agenda', 'atendimento', 'crm'],
+    features: [
+      'Até 2.000 conversas/mês no WhatsApp Oficial',
+      'Agillex Agenda Pro para até 5 profissionais',
+      'CRM Kanban integrado para gestão comercial',
+      'Confirmações e lembretes automáticos no WhatsApp',
+      '14 dias de teste grátis — sem fidelidade',
     ],
   },
 
@@ -355,9 +377,9 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
     module: 'cobranca',
     badge: 'Iniciantes',
     tagline: 'Ideal para autônomos e pequenos prestadores de serviços.',
-    priceMonthly: 49.00,
-    priceYearlyMonthly: 39.00,
-    annualTotal: 468.00,
+    priceMonthly: 49.90,
+    priceYearlyMonthly: 39.90,
+    annualTotal: 479.00,
     features: [
       'Até 50 cobranças ativas/mês no WhatsApp',
       'Régua inteligente: aviso prévio, vencimento e recuperação',
@@ -372,9 +394,9 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
     module: 'cobranca',
     badge: 'Mais Escolhido',
     tagline: 'Para empresas com volume consistente de recebimentos recorrentes.',
-    priceMonthly: 89.00,
-    priceYearlyMonthly: 69.00,
-    annualTotal: 828.00,
+    priceMonthly: 89.90,
+    priceYearlyMonthly: 71.90,
+    annualTotal: 863.00,
     features: [
       'Até 200 cobranças ativas/mês no WhatsApp',
       'Régua inteligente completa no WhatsApp Oficial',
@@ -389,9 +411,9 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
     module: 'cobranca',
     badge: 'Alta Performance',
     tagline: 'Para empresas de alto fluxo que necessitam de capacidade expandida.',
-    priceMonthly: 149.00,
-    priceYearlyMonthly: 139.00,
-    annualTotal: 1668.00,
+    priceMonthly: 149.90,
+    priceYearlyMonthly: 119.90,
+    annualTotal: 1439.00,
     features: [
       'Até 600 cobranças ativas/mês no WhatsApp',
       'Régua inteligente multicanal com alta prioridade',
@@ -407,9 +429,9 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
     module: 'reputacao',
     badge: 'Iniciantes',
     tagline: 'Perfeito para começar a acelerar avaliações 5 estrelas no Google.',
-    priceMonthly: 49.00,
-    priceYearlyMonthly: 39.00,
-    annualTotal: 468.00,
+    priceMonthly: 49.90,
+    priceYearlyMonthly: 39.90,
+    annualTotal: 479.00,
     features: [
       'Até 60 convites de avaliação/mês no WhatsApp',
       'Filtro inteligente de proteção contra avaliações negativas',
@@ -423,9 +445,9 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
     module: 'reputacao',
     badge: 'Mais Escolhido',
     tagline: 'Para clínicas, salões e consultórios com fluxo ativo diário.',
-    priceMonthly: 79.00,
-    priceYearlyMonthly: 69.00,
-    annualTotal: 828.00,
+    priceMonthly: 89.90,
+    priceYearlyMonthly: 71.90,
+    annualTotal: 863.00,
     features: [
       'Até 250 convites de avaliação/mês no WhatsApp',
       'Respostas automáticas no Google Maps com Inteligência Artificial',
@@ -439,9 +461,9 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
     module: 'reputacao',
     badge: 'Alta Performance',
     tagline: 'Para redes, franquias ou empresas de alto volume de atendimentos.',
-    priceMonthly: 129.00,
-    priceYearlyMonthly: 139.00,
-    annualTotal: 1668.00,
+    priceMonthly: 149.90,
+    priceYearlyMonthly: 119.90,
+    annualTotal: 1439.00,
     features: [
       'Até 800 convites de avaliação/mês no WhatsApp',
       'Múltiplas unidades e perfis no Google Maps',
@@ -457,9 +479,9 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
     module: 'ged',
     badge: 'Iniciantes',
     tagline: 'Ideal para autônomos e pequenos escritórios eliminarem papéis e controlarem prazos.',
-    priceMonthly: 49.00,
-    priceYearlyMonthly: 39.00,
-    annualTotal: 468.00,
+    priceMonthly: 49.90,
+    priceYearlyMonthly: 39.90,
+    annualTotal: 479.00,
     storage: '20 GB',
     features: [
       'Até 20 GB de Armazenamento Seguro em Nuvem',
@@ -475,9 +497,9 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
     module: 'ged',
     badge: 'Mais Escolhido',
     tagline: 'Para clínicas, escritórios e empresas com fluxo ativo de contratos e documentos.',
-    priceMonthly: 89.00,
-    priceYearlyMonthly: 69.00,
-    annualTotal: 828.00,
+    priceMonthly: 89.90,
+    priceYearlyMonthly: 71.90,
+    annualTotal: 863.00,
     storage: '100 GB',
     features: [
       'Até 100 GB de Armazenamento Seguro em Nuvem',
@@ -493,9 +515,9 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
     module: 'ged',
     badge: 'Alta Performance',
     tagline: 'Para contabilidades, departamentos jurídicos e empresas de alto volume de arquivos.',
-    priceMonthly: 149.00,
-    priceYearlyMonthly: 139.00,
-    annualTotal: 1668.00,
+    priceMonthly: 149.90,
+    priceYearlyMonthly: 119.90,
+    annualTotal: 1439.00,
     storage: '500 GB',
     features: [
       'Até 500 GB de Armazenamento de Alta Velocidade',
@@ -506,3 +528,14 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
     ],
   },
 };
+
+export function getPlanPrice(plan: PlanConfig, cycle: BillingCycle): number {
+  return cycle === 'yearly' ? plan.annualTotal : plan.priceMonthly;
+}
+
+export function getPlanIncludedModules(plan: PlanConfig): string[] {
+  if (plan.includedModules?.length) return [...plan.includedModules];
+  if (plan.module === 'combo') return ['agenda', 'atendimento', 'crm', 'cobranca', 'reputacao', 'ged'];
+  if (plan.module === 'atendimento') return ['atendimento', 'crm'];
+  return [plan.module];
+}
