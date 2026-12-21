@@ -122,6 +122,19 @@ function cookieValue(cookieHeader: string, name: string): string | null {
   }
 }
 
+export function normalizeAffiliateClickAt(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || !/(?:Z|[+-]\d{2}:\d{2})$/i.test(trimmed) || !Number.isFinite(Date.parse(trimmed))) return null;
+  return trimmed;
+}
+
+export function normalizeAffiliateClickProof(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return /^[a-f0-9]{64}$/i.test(trimmed) ? trimmed.toLowerCase() : null;
+}
+
 export function getAffiliateCodeFromRequest(request: Request): string | null {
   const cookieHeader = request.headers.get('cookie') || '';
   return normalizeAffiliateCode(cookieValue(cookieHeader, 'alllogic_partner_ref_client'))
@@ -130,17 +143,14 @@ export function getAffiliateCodeFromRequest(request: Request): string | null {
 
 export function getAffiliateClickAtFromRequest(request: Request): string | null {
   const cookieHeader = request.headers.get('cookie') || '';
-  const value = cookieValue(cookieHeader, 'alllogic_partner_ref_client_clicked_at')
-    || cookieValue(cookieHeader, 'alllogic_partner_ref_clicked_at');
-  if (!value || !/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) || !Number.isFinite(Date.parse(value))) return null;
-  return value;
+  return normalizeAffiliateClickAt(cookieValue(cookieHeader, 'alllogic_partner_ref_client_clicked_at'))
+    || normalizeAffiliateClickAt(cookieValue(cookieHeader, 'alllogic_partner_ref_clicked_at'));
 }
 
 export function getAffiliateClickProofFromRequest(request: Request): string | null {
   const cookieHeader = request.headers.get('cookie') || '';
-  const value = cookieValue(cookieHeader, 'alllogic_partner_ref_client_click_proof')
-    || cookieValue(cookieHeader, 'alllogic_partner_ref_click_proof');
-  return value && /^[a-f0-9]{64}$/i.test(value) ? value.toLowerCase() : null;
+  return normalizeAffiliateClickProof(cookieValue(cookieHeader, 'alllogic_partner_ref_client_click_proof'))
+    || normalizeAffiliateClickProof(cookieValue(cookieHeader, 'alllogic_partner_ref_click_proof'));
 }
 
 export interface AffiliateProspectIdentity {

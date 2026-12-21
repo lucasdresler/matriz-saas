@@ -52,10 +52,17 @@ async function verifyEdgeToken(token: string): Promise<SessionPayload | null> {
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const hostname = req.nextUrl.hostname.toLowerCase();
-  const isKnownHubHost = [
-    'hub.alllogiconline.com.br',
-    'hub.agillex.com.br',
-  ].includes(hostname);
+
+  // Há um único Hub canônico. Redirecionar páginas antes da autenticação evita
+  // criar o cookie host-only no domínio legado e perdê-lo após o redirect.
+  // APIs públicas/webhooks permanecem no fluxo atual para não redirecionar POSTs externos.
+  if (hostname === 'hub.alllogiconline.com.br' && !pathname.startsWith('/api/')) {
+    const destination = new URL(req.url);
+    destination.protocol = 'https:';
+    destination.hostname = 'hub.agillex.com.br';
+    destination.port = '';
+    return NextResponse.redirect(destination, 308);
+  }
 
   // 1. Se o usuário já está autenticado e tenta acessar /login, redireciona para a home ou página solicitada
   if (pathname === '/login') {
@@ -65,14 +72,6 @@ export async function proxy(req: NextRequest) {
       return NextResponse.next();
     }
     if (session) {
-      if (isKnownHubHost && session.role !== 'super_admin' && hostname === 'hub.alllogiconline.com.br') {
-        const destination = new URL(req.url);
-        destination.protocol = 'https:';
-        destination.hostname = 'hub.agillex.com.br';
-        destination.port = '';
-        return NextResponse.redirect(destination);
-      }
-
       const rawRedirect = req.nextUrl.searchParams.get('redirect') || '/';
       const redirectPath = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
       return NextResponse.redirect(new URL(redirectPath, req.url));
@@ -102,11 +101,14 @@ export async function proxy(req: NextRequest) {
   if (isM2MAgentEndpoint) {
     const apiKey = req.headers.get('x-api-key');
     const configuredApiKey = optionalEnv('API_SECRET_KEY');
-    if (apiKey && configuredApiKey && secureCompare(apiKey, configuredApiKey)) {
-      return NextResponse.next();
+    if (!configuredApiKey) {
+      return NextResponse.json(
+        { error: 'Não autenticado: API_SECRET_KEY não configurada.' },
+        { status: 401 }
+      );
     }
     if (apiKey) {
-      // A própria rota valida credenciais granulares na tabela n8n_api_credentials.
+      // A rota valida a chave global ou credenciais granulares em n8n_api_credentials.
       return NextResponse.next();
     }
   }
@@ -129,19 +131,11 @@ export async function proxy(req: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  if (isKnownHubHost && session.role !== 'super_admin' && hostname === 'hub.alllogiconline.com.br') {
-    if (pathname.startsWith('/api/')) {
-      return NextResponse.json(
-        { error: 'Acesso não permitido neste ambiente.' },
-        { status: 403 }
-      );
-    }
-
-    const destination = new URL(req.url);
-    destination.protocol = 'https:';
-    destination.hostname = 'hub.agillex.com.br';
-    destination.port = '';
-    return NextResponse.redirect(destination);
+  if (hostname === 'hub.alllogiconline.com.br' && pathname.startsWith('/api/')) {
+    return NextResponse.json(
+      { error: 'Acesso não permitido neste ambiente.' },
+      { status: 403 }
+    );
   }
 
   if (session.role !== 'super_admin' && session.userId && session.email) {

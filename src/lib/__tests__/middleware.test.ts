@@ -53,6 +53,30 @@ describe('V3 — Middleware Next.js (proxy)', () => {
     expect(res.status).not.toBe(401);
   });
 
+
+  it('domínio legado do Hub redireciona para o canônico antes da autenticação e preserva o checkout', async () => {
+    const req = new NextRequest(
+      'https://hub.alllogiconline.com.br/checkout?modulo=hospedagem&plano=profissional&ciclo=monthly',
+      { method: 'GET' }
+    );
+    const res = await proxy(req);
+    expect(res.status).toBe(308);
+    expect(res.headers.get('location')).toBe(
+      'https://hub.agillex.com.br/checkout?modulo=hospedagem&plano=profissional&ciclo=monthly'
+    );
+  });
+
+  it('webhook no domínio legado não recebe redirect HTTP', async () => {
+    const req = new NextRequest('https://hub.alllogiconline.com.br/api/webhooks/asaas', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'evt_legacy', event: 'PAYMENT_CONFIRMED' }),
+    });
+    const res = await proxy(req);
+    expect(res.status).not.toBe(308);
+  });
+
+
   it('GET /api/agent-config sem sessao e sem x-api-key e bloqueado pelo middleware', async () => {
     const req = new NextRequest('http://localhost/api/agent-config?orgId=org-a', {
       method: 'GET',

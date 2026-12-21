@@ -16,6 +16,12 @@ import {
   buildAffiliateExternalReference,
   buildHostingAffiliateExternalReference,
   getAffiliateCategoryForModule,
+  getAffiliateClickAtFromRequest,
+  getAffiliateClickProofFromRequest,
+  getAffiliateCodeFromRequest,
+  normalizeAffiliateClickAt,
+  normalizeAffiliateClickProof,
+  normalizeAffiliateCode,
   resolveAffiliateAttributionFromRequest,
   registerAffiliatePaymentReference,
 } from '@/lib/affiliate-referral';
@@ -98,6 +104,9 @@ export async function POST(request: Request) {
       creditCard,
       isTrial = false,
       domain = '',
+      affiliateCode: bodyAffiliateCode,
+      affiliateClickedAt: bodyAffiliateClickedAt,
+      affiliateClickProof: bodyAffiliateClickProof,
     } = body;
 
     // Validações basicas
@@ -145,7 +154,17 @@ export async function POST(request: Request) {
       );
     }
 
-    const affiliateAttribution = await resolveAffiliateAttributionFromRequest(request, { email, phone, cnpj: cpfCnpj });
+    const resolvedCookieCode = getAffiliateCodeFromRequest(request);
+    const resolvedCookieClickAt = getAffiliateClickAtFromRequest(request);
+    const resolvedCookieClickProof = getAffiliateClickProofFromRequest(request);
+    const affiliateAttribution = await resolveAffiliateAttributionFromRequest(request, {
+      email,
+      phone,
+      cnpj: cpfCnpj,
+      currentAffiliateCode: resolvedCookieCode || normalizeAffiliateCode(bodyAffiliateCode),
+      currentAffiliateClickedAt: resolvedCookieClickAt || normalizeAffiliateClickAt(bodyAffiliateClickedAt),
+      currentAffiliateClickProof: resolvedCookieClickProof || normalizeAffiliateClickProof(bodyAffiliateClickProof),
+    });
     const affiliateCode = affiliateAttribution.affiliateCode;
     const manualLeadProtocol = affiliateAttribution.manualLeadProtocol;
     const affiliateCategory = getAffiliateCategoryForModule(plan.module);

@@ -30,6 +30,7 @@ const mockRequireEnv = requireEnv as ReturnType<typeof vi.fn>;
 const mockWithTransaction = withTransaction as ReturnType<typeof vi.fn>;
 const mockQuery = query as ReturnType<typeof vi.fn>;
 const mockInsertOutboxEntries = insertOutboxEntries as ReturnType<typeof vi.fn>;
+let mockTransactionalQuery: ReturnType<typeof vi.fn> | null = null;
 
 const intentId = '11111111-1111-1111-1111-111111111111';
 const affiliatePricingSnapshot = {
@@ -88,33 +89,26 @@ function makeRequest(headers: Record<string, string>, payload: any) {
 
 function buildClient(claimRowCount: number, statusAfterSelect: string) {
   mockWithTransaction.mockImplementation(async (work: any) => {
-    const client = {
-      query: vi.fn((sql: string, params?: any[]) => {
-        if (String(sql).includes('INSERT INTO public.affiliate_payment_installment_snapshots')) {
-          return Promise.resolve({ rows: [{ snapshot_hash: params?.[13] }], rowCount: 1 });
-        }
-        if (String(sql).includes('INSERT INTO public.asaas_webhook_events')) {
-          return Promise.resolve({ rows: [], rowCount: 1 });
-        }
-        if (
-          String(sql).includes("SET status = 'processing'") &&
-          String(sql).includes('RETURNING id')
-        ) {
-          return Promise.resolve({
-            rows: claimRowCount > 0 ? [{ id: 'claim-1' }] : [],
-            rowCount: claimRowCount,
-          });
-        }
-        if (String(sql).includes("SELECT status FROM public.asaas_webhook_events")) {
-          return Promise.resolve({ rows: [{ status: statusAfterSelect }] });
-        }
-        if (String(sql).includes("SET status = 'processed'")) {
-          return Promise.resolve({ rows: [], rowCount: 1 });
-        }
-        return Promise.resolve({ rows: [], rowCount: 0 });
-      }),
-    };
-    return work(client);
+    const clientQuery = vi.fn((sql: string, params?: any[]) => {
+      if (String(sql).includes('INSERT INTO public.affiliate_payment_installment_snapshots')) {
+        return Promise.resolve({ rows: [{ snapshot_hash: params?.[13] }], rowCount: 1 });
+      }
+      if (String(sql).includes('INSERT INTO public.asaas_webhook_events')) {
+        return Promise.resolve({ rows: [], rowCount: 1 });
+      }
+      if (String(sql).includes("SET status = 'processing'") && String(sql).includes('RETURNING id')) {
+        return Promise.resolve({ rows: claimRowCount > 0 ? [{ id: 'claim-1' }] : [], rowCount: claimRowCount });
+      }
+      if (String(sql).includes("SELECT status FROM public.asaas_webhook_events")) {
+        return Promise.resolve({ rows: [{ status: statusAfterSelect }] });
+      }
+      if (String(sql).includes("SET status = 'processed'")) {
+        return Promise.resolve({ rows: [], rowCount: 1 });
+      }
+      return Promise.resolve({ rows: [], rowCount: 0 });
+    });
+    mockTransactionalQuery = clientQuery;
+    return work({ query: clientQuery });
   });
 }
 
@@ -126,6 +120,7 @@ function failingTransaction() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockTransactionalQuery = null;
   process.env.ASAAS_WEBHOOK_TOKEN = 'test-webhook-token-with-more-than-32-chars';
   delete process.env.NEXT_PHASE;
   mockInsertOutboxEntries.mockResolvedValue(undefined);
@@ -225,14 +220,8 @@ describe('webhooks/asaas — A-1 persistência + processamento em segundo plano'
           if (String(sql).includes('INSERT INTO public.asaas_webhook_events')) {
             return Promise.resolve({ rows: [], rowCount: 1 });
           }
-          if (
-            String(sql).includes("SET status = 'processing'") &&
-            String(sql).includes('RETURNING id')
-          ) {
-            return Promise.resolve({
-              rows: c > 0 ? [{ id: 'claim-' + c }] : [],
-              rowCount: c,
-            });
+          if (String(sql).includes("SET status = 'processing'") && String(sql).includes('RETURNING id')) {
+            return Promise.resolve({ rows: c > 0 ? [{ id: 'claim-' + c }] : [], rowCount: c });
           }
           if (String(sql).includes("SELECT status FROM public.asaas_webhook_events")) {
             return Promise.resolve({ rows: [{ status: 'processed' }] });
@@ -286,8 +275,13 @@ describe('webhooks/asaas — A-1 persistência + processamento em segundo plano'
     expect(res.status).toBe(200);
     const entries = mockInsertOutboxEntries.mock.calls[0][1];
     expect(entries.some((entry: any) => entry.effect_type === 'affiliate_commission')).toBe(false);
-    const clientQueries = (mockWithTransaction.mock.calls[0][0] as any);
-    expect(clientQueries).toBeDefined();
+    expect(mockTransactionalQuery).not.toBeNull();
+    const snapshotInsert = mockTransactionalQuery!.mock.calls.find(([sql]) =>
+      String(sql).includes('INSERT INTO public.affiliate_payment_installment_snapshots'),
+    );
+    expect(snapshotInsert).toBeDefined();
+    expect(snapshotInsert![1]).toEqual(expect.arrayContaining(['pay-1', 'evt-1', 'AL-A1B2C3D4']));
+    expect(snapshotInsert![1][10]).toBe(99.9);
     expect(mockInsertOutboxEntries).toHaveBeenCalled();
     const requiredNames = mockRequireEnv.mock.calls.map((call) => String(call[0]));
     expect(requiredNames).not.toContain('ALLLOGIC_PARTNERS_WEBHOOK_URL');

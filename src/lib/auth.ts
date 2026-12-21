@@ -3,6 +3,7 @@ import { requireEnv } from '@/lib/env';
 
 export const SESSION_COOKIE_NAME = 'agillex_session';
 const AUTH_SECRET = requireEnv('AUTH_SECRET');
+const OLD_AUTH_SECRET = process.env.OLD_AUTH_SECRET || '';
 
 /**
  * Gera uma senha provisória com entropia criptográfica.
@@ -79,23 +80,41 @@ export async function verifySessionToken(token: string): Promise<Record<string, 
     const [b64Data, b64Sig] = token.split('.');
     if (!b64Data || !b64Sig) return null;
 
-    const enc = new TextEncoder();
-    const key = await crypto.subtle.importKey(
-      'raw',
-      enc.encode(AUTH_SECRET),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['verify']
-    );
+    // Fase 2: Tentar verificar com AMBAS as chaves durante transicao de AUTH_SECRET
+    const keysToTry = [];
+    if (AUTH_SECRET) keysToTry.push(AUTH_SECRET);
+    if (OLD_AUTH_SECRET) keysToTry.push(OLD_AUTH_SECRET);
 
-    const sigBuf = Buffer.from(b64Sig, 'base64url');
-    const isValid = await crypto.subtle.verify('HMAC', key, sigBuf, enc.encode(b64Data));
-    if (!isValid) return null;
+    let verified = false;
+
+    for (const key of keysToTry) {
+      try {
+        const keyObj = await crypto.subtle.importKey(
+          'raw',
+          new TextEncoder().encode(key),
+          { name: 'HMAC', hash: 'SHA-256' },
+          false,
+          ['verify']
+        );
+        const sigBuf = Buffer.from(b64Sig, 'base64url');
+        const isValid = await crypto.subtle.verify('HMAC', keyObj, sigBuf, new TextEncoder().encode(b64Data));
+        if (isValid) {
+          verified = true;
+          break;
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    if (!verified) {
+      return null;
+    }
 
     const jsonStr = Buffer.from(b64Data, 'base64url').toString('utf-8');
     const payload = JSON.parse(jsonStr);
 
-    // Checar expiração
+    // Checar expiracao
     if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {
       return null;
     }
