@@ -1,5 +1,5 @@
 import { withTransaction } from '@/lib/db';
-import { SAAS_PLANS } from '@/types/pricing';
+import { getPlanIncludedModules, SAAS_PLANS } from '@/types/pricing';
 
 const UPGRADE_REFERENCE_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -82,13 +82,6 @@ export async function activatePaidTrialUpgrade(input: {
       throw new Error('Não foi possível localizar o lead de trial para reativar a conta.');
     }
 
-    const upgradedModules =
-      plan.module === 'combo'
-        ? ['agenda', 'atendimento', 'crm', 'cobranca', 'reputacao', 'ged']
-        : plan.module === 'atendimento'
-          ? ['atendimento', 'crm']
-          : [plan.module];
-
     await client.query(
       `UPDATE public.organizations
        SET plan = $1,
@@ -97,7 +90,7 @@ export async function activatePaidTrialUpgrade(input: {
            ),
            updated_at = NOW()
        WHERE id = $3 AND slug <> 'alllogic';`,
-      [plan.name, upgradedModules, intent.organization_id]
+      [plan.name, getPlanIncludedModules(plan), intent.organization_id]
     );
     await client.query(
       `UPDATE public.agillex_checkout_intents

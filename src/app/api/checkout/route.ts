@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { asaasService } from '@/lib/asaas';
-import { SAAS_PLANS } from '@/types/pricing';
+import { getPlanIncludedModules, getPlanPrice, SAAS_PLANS } from '@/types/pricing';
 import { whmService, type WhmAccountResult } from '@/lib/whm';
 import { notificationService } from '@/lib/notifications';
 import {
@@ -247,16 +247,11 @@ export async function POST(request: Request) {
               }
             }
 
-            const requestedModule = (plan.module || 'agenda').toLowerCase().trim();
-            if (requestedModule === 'combo') {
-              currentModules = ['agenda', 'atendimento', 'crm', 'cobranca', 'reputacao', 'ged'];
+            const includedModules = getPlanIncludedModules(plan);
+            if (plan.module === 'combo') {
+              currentModules = includedModules;
             } else {
-              if (!currentModules.includes(requestedModule)) {
-                currentModules.push(requestedModule);
-              }
-              if (requestedModule === 'atendimento' && !currentModules.includes('crm')) {
-                currentModules.push('crm');
-              }
+              currentModules = Array.from(new Set([...currentModules, ...includedModules]));
             }
 
             await client.query(
@@ -330,9 +325,7 @@ export async function POST(request: Request) {
             }
           }
 
-          const initialModules = plan.module === 'combo'
-            ? ['agenda', 'atendimento', 'crm', 'cobranca', 'reputacao', 'ged']
-            : (plan.module === 'atendimento' ? ['atendimento', 'crm'] : [plan.module || 'agenda']);
+          const initialModules = getPlanIncludedModules(plan);
 
           const orgRes = await client.query(
             `INSERT INTO public.organizations (name, slug, category, plan, whatsapp_phone, enabled_modules, affiliate_code)
@@ -480,6 +473,21 @@ export async function POST(request: Request) {
       );
     }
 
+    // Rejeita parâmetros de cobrança inválidos antes de qualquer chamada externa ao Asaas.
+    if (cycle !== 'monthly' && cycle !== 'yearly') {
+      return checkoutJson(request,
+        { error: 'Ciclo de cobrança inválido.' },
+        { status: 400 }
+      );
+    }
+
+    if (billingMethod !== 'CREDIT_CARD' && billingMethod !== 'PIX' && billingMethod !== 'BOLETO') {
+      return checkoutJson(request,
+        { error: 'Forma de pagamento não suportada.' },
+        { status: 400 }
+      );
+    }
+
     if (!cpfCnpj || typeof cpfCnpj !== 'string' || !cpfCnpj.trim()) {
       return checkoutJson(request,
         { error: 'CPF ou CNPJ é obrigatório para emissão da cobrança/assinatura.' },
@@ -488,7 +496,7 @@ export async function POST(request: Request) {
     }
 
     const isYearly = cycle === 'yearly';
-    const amount = isYearly ? plan.annualTotal : plan.priceMonthly;
+    const amount = getPlanPrice(plan, cycle as 'monthly' | 'yearly');
     if (!Number.isFinite(amount) || amount <= 0) {
       return checkoutJson(request,
         { error: 'Valor do plano inválido para cobrança.' },

@@ -44,7 +44,6 @@ const products: Array<{ module: ModuleType; name: string; description: string; c
 
 const customPlans = [
   { name: 'Agillex Hub Corporativo / Redes', product: 'Agillex Hub', description: 'Múltiplas filiais, alto volume e integrações corporativas.' },
-  { name: 'Atende Enterprise', product: 'Agillex Atende', description: 'Atendimento para operações com necessidades corporativas.' },
 ];
 
 const money = (value: number) =>
