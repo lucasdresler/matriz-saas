@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
 
     if (currentModules.length === 0) {
       if (org.category === 'combo') {
-        currentModules = ['agenda', 'atendimento', 'crm', 'cobranca', 'reputacao', 'ged'];
+        currentModules = ['agenda', 'atendimento', 'crm', 'cobranca'];
       } else if (org.category === 'agenda' || org.slug === 'salao-bonitao') {
         currentModules = ['agenda'];
       } else if (org.category) {

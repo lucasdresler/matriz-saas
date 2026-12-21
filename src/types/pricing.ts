@@ -535,7 +535,7 @@ export function getPlanPrice(plan: PlanConfig, cycle: BillingCycle): number {
 
 export function getPlanIncludedModules(plan: PlanConfig): string[] {
   if (plan.includedModules?.length) return [...plan.includedModules];
-  if (plan.module === 'combo') return ['agenda', 'atendimento', 'crm', 'cobranca', 'reputacao', 'ged'];
+  if (plan.module === 'combo') return ['agenda', 'atendimento', 'crm', 'cobranca'];
   if (plan.module === 'atendimento') return ['atendimento', 'crm'];
   return [plan.module];
 }
