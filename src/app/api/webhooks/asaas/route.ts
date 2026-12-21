@@ -44,7 +44,7 @@ type AffiliateAttribution = {
   affiliateCode: string;
   planId: string;
   category: 'saas' | 'hosting' | 'website' | 'custom';
-  billingCycle: 'monthly' | 'yearly';
+  billingCycle: 'monthly' | 'yearly' | 'one_time';
   snapshot: AffiliatePricingSnapshot;
   snapshotHash: string;
   manualLeadProtocol: string | null;

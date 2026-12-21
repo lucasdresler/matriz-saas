@@ -208,6 +208,23 @@ describe('AllLogic Partners — referência de afiliado', () => {
     expect(hashAffiliatePricingSnapshot(snapshot)).toBe(hashAffiliatePricingSnapshot(snapshot));
   });
 
+  it('aplica 20% pontual para Website e 15% pontual para Sistemas sob Medida e Automação', () => {
+    const website = buildAffiliatePricingSnapshot({
+      affiliateCode: 'AL-A1B2C3D4', planId: 'website_project', category: 'website',
+      billingCycle: 'one_time', originalAmount: 1000,
+    });
+    const custom = buildAffiliatePricingSnapshot({
+      affiliateCode: 'AL-A1B2C3D4', planId: 'custom_project', category: 'custom',
+      billingCycle: 'one_time', originalAmount: 1000,
+    });
+    expect(website.commissionRateBps).toBe(2000);
+    expect(custom.commissionRateBps).toBe(1500);
+    expect(() => buildAffiliatePricingSnapshot({
+      affiliateCode: 'AL-A1B2C3D4', planId: 'custom_project', category: 'custom',
+      billingCycle: 'monthly', originalAmount: 1000,
+    })).toThrow('Snapshot econômico de afiliado inválido.');
+  });
+
   it('rejeita snapshot com valor elegível acima do contratado', () => {
     expect(() => buildAffiliatePricingSnapshot({
       affiliateCode: 'AL-A1B2C3D4',

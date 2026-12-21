@@ -56,11 +56,11 @@ O receptor PHP exige:
 
 O Hub envia somente categorias homologadas:
 - `saas`: 20% para os seis produtos da Família Agillex: Agenda, Atende, Hub/Combo, Cobrança, Reputação e GED;
-- `hosting`: 20% para hospedagem gerenciada cPanel.
+- `hosting`: 20% recorrente para hospedagem gerenciada cPanel e VPS/Nuvem Dedicada gerenciada.
 
-Os seis produtos da Família Agillex são elegíveis a 20%; domínios e VPS não recebem atribuição comissionável automática até que exista regra explícita homologada no SGA. Para hospedagem, o código também é transportado no sufixo da `externalReference` como fallback, preservando o prefixo `hosting:plano:domínio` usado pela validação de provisionamento.
+Os seis produtos da Família Agillex são elegíveis a 20%; VPS/Nuvem Dedicada gerenciada também recebe 20% recorrente mensal na categoria `hosting`. Registro e renovação de domínios permanecem sem comissão padrão até regra específica homologada. Para hospedagem, o código também é transportado no sufixo da `externalReference` como fallback, preservando o prefixo `hosting:plano:domínio` usado pela validação de provisionamento.
 
-Sites (20%) e sistemas sob medida (10%) ainda dependem de eventos de cobrança fora do checkout SaaS do Hub. VPS não é calculada porque não há taxa homologada no SGA.
+Sites (20% pontual) e sistemas sob medida (15% pontual) dependem de eventos de cobrança fora do checkout SaaS do Hub. VPS/Nuvem Dedicada é classificada como `hosting` e comissionada a 20% por mensalidade elegível liquidada.
 
 ## Condições de implantação
 

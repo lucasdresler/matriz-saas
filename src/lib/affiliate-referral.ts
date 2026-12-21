@@ -16,7 +16,7 @@ export function getAffiliateCategoryForModule(module: string): AffiliateCategory
 export function buildAffiliateExternalReference(
   affiliateCode: string | null,
   planId: string,
-  billingCycle: 'monthly' | 'yearly'
+  billingCycle: 'monthly' | 'yearly' | 'one_time'
 ): string | undefined {
   const code = normalizeAffiliateCode(affiliateCode);
   if (!code) return undefined;
@@ -27,7 +27,7 @@ export function buildHostingAffiliateExternalReference(
   planId: string,
   domain: string,
   affiliateCode: string | null,
-  billingCycle: 'monthly' | 'yearly'
+  billingCycle: 'monthly' | 'yearly' | 'one_time'
 ): string {
   const base = `hosting:${planId}:${domain}`;
   const code = normalizeAffiliateCode(affiliateCode);
@@ -53,7 +53,7 @@ export interface AffiliatePaymentReference {
   affiliateCode: string;
   planId: string;
   category: AffiliateCategory;
-  billingCycle: 'monthly' | 'yearly';
+  billingCycle: 'monthly' | 'yearly' | 'one_time';
   originalAmount: number;
   eligibleAmount?: number;
   paymentId?: string;
@@ -66,7 +66,7 @@ export interface AffiliatePricingSnapshot {
   schemaVersion: 1;
   planId: string;
   category: AffiliateCategory;
-  billingCycle: 'monthly' | 'yearly';
+  billingCycle: 'monthly' | 'yearly' | 'one_time';
   originalAmountCents: number;
   eligibleAmountCents: number;
   commissionRateBps: number;
@@ -77,11 +77,15 @@ export interface AffiliatePricingSnapshot {
 export function buildAffiliatePricingSnapshot(input: Omit<AffiliatePaymentReference, 'paymentId' | 'subscriptionId'>): AffiliatePricingSnapshot {
   const originalAmountCents = Math.round(input.originalAmount * 100);
   const eligibleAmountCents = Math.round((input.eligibleAmount ?? input.originalAmount) * 100);
-  const commissionRateBps = input.category === 'saas' || input.category === 'hosting' ? 2000
-    : input.category === 'website' ? 2000 : input.category === 'custom' ? 1000 : -1;
+  const commissionRateBps = input.category === 'saas' || input.category === 'hosting' || input.category === 'website' ? 2000
+    : input.category === 'custom' ? 1500 : -1;
+  const recurringCategory = input.category === 'saas' || input.category === 'hosting';
+  const validCycle = recurringCategory
+    ? input.billingCycle === 'monthly' || input.billingCycle === 'yearly'
+    : input.billingCycle === 'one_time';
   if (!Number.isSafeInteger(originalAmountCents) || originalAmountCents <= 0
     || !Number.isSafeInteger(eligibleAmountCents) || eligibleAmountCents <= 0
-    || eligibleAmountCents > originalAmountCents || commissionRateBps < 0) {
+    || eligibleAmountCents > originalAmountCents || commissionRateBps < 0 || !validCycle) {
     throw new Error('Snapshot econômico de afiliado inválido.');
   }
   return {
