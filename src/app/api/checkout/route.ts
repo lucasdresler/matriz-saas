@@ -9,7 +9,8 @@ import {
   categorizeProvisioningError,
 } from '@/lib/hosting-provisioning';
 import { generateTemporaryPassword, hashPassword } from '@/lib/auth';
-import { withTransaction } from '@/lib/db';
+import { isValidCpfOrCnpj, normalizeDocument } from '@/lib/document';
+import { query, withTransaction } from '@/lib/db';
 import { createCheckoutStatusToken } from '@/lib/checkout-token';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import {
@@ -29,7 +30,7 @@ import {
 class TrialAccountAlreadyExistsError extends Error {}
 
 const VALID_CYCLES = new Set(['monthly', 'yearly']);
-const VALID_BILLING_METHODS = new Set(['CREDIT_CARD', 'PIX', 'BOLETO']);
+const VALID_BILLING_METHODS = new Set(['CREDIT_CARD', 'DEBIT_CARD', 'PIX', 'BOLETO']);
 const DOMAIN_REGEX = /^[a-z0-9][a-z0-9.-]{1,250}\.[a-z]{2,}$/;
 
 function sanitizeProvisioning(result: WhmAccountResult | null): Omit<WhmAccountResult, 'rawResponse'> | null {
@@ -182,6 +183,13 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
+      if (!isValidCpfOrCnpj(cpfCnpj)) {
+        return checkoutJson(request,
+          { error: 'Informe um CPF ou CNPJ válido.' },
+          { status: 400 }
+        );
+      }
+      const cleanDoc = normalizeDocument(cpfCnpj);
 
       const targetCompanyName = companyName || name;
       const cleanPhone = phone.replace(/\D/g, '');
@@ -200,7 +208,7 @@ export async function POST(request: Request) {
 
       try {
         const account = await withTransaction(async (client) => {
-          // 1. Verifica conta existente estritamente pelo e-mail do titular para impedir sequestro via telefone/slug
+          // 1. Verifica conta existente pelo CPF/CNPJ (identificador principal) ou e-mail (legado)
           const existingCheck = await client.query(
             `SELECT o.id AS org_id, o.name AS org_name, o.slug, o.category, o.plan, o.created_at, o.enabled_modules,
                     u.id AS user_id, u.name AS user_name, u.email, u.role AS user_role
@@ -208,11 +216,11 @@ export async function POST(request: Request) {
              JOIN public.organization_members om ON om.organization_id = o.id
              JOIN auth.users u ON u.id = om.user_id
              WHERE o.slug <> 'alllogic'
-               AND LOWER(u.email) = $1
-             ORDER BY o.created_at ASC
+               AND (o.cpf_cnpj = $1 OR u.cpf_cnpj = $1 OR LOWER(u.email) = $2)
+             ORDER BY CASE WHEN o.cpf_cnpj = $1 THEN 0 WHEN u.cpf_cnpj = $1 THEN 1 ELSE 2 END, o.created_at ASC
              LIMIT 1
              FOR UPDATE OF o;`,
-            [cleanEmail]
+            [cleanDoc, cleanEmail]
           );
 
           if (existingCheck.rows.length > 0) {
@@ -257,10 +265,18 @@ export async function POST(request: Request) {
             await client.query(
               `UPDATE public.organizations
                SET enabled_modules = $1,
-                   affiliate_code = COALESCE($2, affiliate_code),
+                   cpf_cnpj = COALESCE(cpf_cnpj, $2),
+                   affiliate_code = COALESCE($3, affiliate_code),
                    updated_at = NOW()
-               WHERE id = $3;`,
-              [currentModules, eligibleAffiliateCode, existing.org_id]
+               WHERE id = $4;`,
+              [currentModules, cleanDoc, eligibleAffiliateCode, existing.org_id]
+            );
+            await client.query(
+              `UPDATE auth.users
+               SET cpf_cnpj = COALESCE(cpf_cnpj, $1)
+               WHERE id = $2
+                 AND NOT EXISTS (SELECT 1 FROM auth.users u2 WHERE u2.cpf_cnpj = $1 AND u2.id <> $2);`,
+              [cleanDoc, existing.user_id]
             );
 
             // Registra novo lead / histórico
@@ -298,10 +314,10 @@ export async function POST(request: Request) {
           }
 
           const userResult = await client.query(
-            `INSERT INTO auth.users (email, password_hash, name, role, must_change_password)
-             VALUES ($1, $2, $3, 'owner', true)
+            `INSERT INTO auth.users (email, cpf_cnpj, password_hash, name, role, must_change_password)
+             VALUES ($1, $2, $3, $4, 'owner', true)
              RETURNING id;`,
-            [cleanEmail, passwordHash, name.trim()]
+            [cleanEmail, cleanDoc, passwordHash, name.trim()]
           );
           const user = userResult.rows[0];
 
@@ -328,10 +344,10 @@ export async function POST(request: Request) {
           const initialModules = getPlanIncludedModules(plan);
 
           const orgRes = await client.query(
-            `INSERT INTO public.organizations (name, slug, category, plan, whatsapp_phone, enabled_modules, affiliate_code)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+            `INSERT INTO public.organizations (name, slug, category, plan, whatsapp_phone, cpf_cnpj, enabled_modules, affiliate_code)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              RETURNING id, created_at;`,
-            [targetCompanyName, finalSlug, plan.module, plan.name, cleanPhone, initialModules, eligibleAffiliateCode]
+            [targetCompanyName, finalSlug, plan.module, plan.name, cleanPhone, cleanDoc, initialModules, eligibleAffiliateCode]
           );
           const orgId = orgRes.rows[0]?.id;
           const orgCreatedAt = orgRes.rows[0]?.created_at;
@@ -481,19 +497,20 @@ export async function POST(request: Request) {
       );
     }
 
-    if (billingMethod !== 'CREDIT_CARD' && billingMethod !== 'PIX' && billingMethod !== 'BOLETO') {
+    if (!VALID_BILLING_METHODS.has(billingMethod)) {
       return checkoutJson(request,
         { error: 'Forma de pagamento não suportada.' },
         { status: 400 }
       );
     }
 
-    if (!cpfCnpj || typeof cpfCnpj !== 'string' || !cpfCnpj.trim()) {
+    if (!isValidCpfOrCnpj(cpfCnpj)) {
       return checkoutJson(request,
-        { error: 'CPF ou CNPJ é obrigatório para emissão da cobrança/assinatura.' },
+        { error: 'Informe um CPF ou CNPJ válido para emissão da cobrança/assinatura.' },
         { status: 400 }
       );
     }
+    const cleanDoc = normalizeDocument(cpfCnpj);
 
     const isYearly = cycle === 'yearly';
     const amount = getPlanPrice(plan, cycle as 'monthly' | 'yearly');
@@ -526,7 +543,178 @@ export async function POST(request: Request) {
         ? `Hospedagem AllLogic - ${plan.name} (${isYearly ? 'Anual' : 'Mensal'})${cleanDomain ? ` - Domínio: ${cleanDomain}` : ''}`
         : `Assinatura ${plan.name} (${isYearly ? 'Anual' : 'Mensal'}) - AllLogic Online`;
 
+    // Compra direta de módulo SaaS (sem trial prévio): garante conta + workspace + intenção de checkout
+    // para que a confirmação financeira no webhook Asaas ative o acesso automaticamente.
+    let directIntentId: string | undefined;
+    let directTempPassword: string | null = null;
+    if (plan.module !== 'hospedagem' && plan.module !== 'dominio') {
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanPhone = phone.replace(/\D/g, '');
+      const targetCompanyName = (typeof companyName === 'string' && companyName.trim()) || name.trim();
+      const baseSlug = targetCompanyName
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || `empresa-${Date.now()}`;
+
+      const directSetup = await withTransaction(async (client) => {
+        const existingUser = await client.query(
+          `SELECT u.id AS user_id, o.id AS org_id
+           FROM auth.users u
+           JOIN public.organization_members om ON om.user_id = u.id AND om.role = 'owner'
+           JOIN public.organizations o ON o.id = om.organization_id
+           WHERE o.slug <> 'alllogic'
+             AND (o.cpf_cnpj = $1 OR u.cpf_cnpj = $1 OR LOWER(u.email) = $2)
+           ORDER BY CASE WHEN o.cpf_cnpj = $1 THEN 0 WHEN u.cpf_cnpj = $1 THEN 1 ELSE 2 END, o.created_at DESC
+           LIMIT 1;`,
+          [cleanDoc, cleanEmail]
+        );
+
+        let setupUserId: string;
+        let setupOrgId: string;
+        let generatedPwd: string | null = null;
+
+        if (existingUser.rows[0]) {
+          setupUserId = String(existingUser.rows[0].user_id);
+          setupOrgId = String(existingUser.rows[0].org_id);
+          await client.query(
+            `UPDATE public.organizations SET cpf_cnpj = COALESCE(cpf_cnpj, $1), updated_at = NOW() WHERE id = $2;`,
+            [cleanDoc, setupOrgId]
+          );
+          await client.query(
+            `UPDATE auth.users SET cpf_cnpj = COALESCE(cpf_cnpj, $1) WHERE id = $2
+             AND NOT EXISTS (SELECT 1 FROM auth.users u2 WHERE u2.cpf_cnpj = $1 AND u2.id <> $2);`,
+            [cleanDoc, setupUserId]
+          );
+        } else {
+          const userConflict = await client.query(
+            `SELECT id FROM auth.users WHERE cpf_cnpj = $1 OR LOWER(email) = $2 LIMIT 1;`,
+            [cleanDoc, cleanEmail]
+          );
+          if (userConflict.rows[0]) {
+            throw new Error('Já existe uma conta cadastrada com este CPF/CNPJ ou e-mail. Faça login para contratar.');
+          }
+
+          generatedPwd = generateTemporaryPassword();
+          const pwdHash = hashPassword(generatedPwd);
+          const uRes = await client.query(
+            `INSERT INTO auth.users (email, cpf_cnpj, password_hash, name, role, must_change_password)
+             VALUES ($1, $2, $3, $4, 'owner', true)
+             RETURNING id;`,
+            [cleanEmail, cleanDoc, pwdHash, name.trim()]
+          );
+          setupUserId = String(uRes.rows[0].id);
+
+          let finalSlug = baseSlug;
+          const slugCheck = await client.query('SELECT id FROM public.organizations WHERE slug = $1 LIMIT 1;', [finalSlug]);
+          if (slugCheck.rows.length > 0) {
+            finalSlug = `${baseSlug}-${crypto.randomBytes(3).toString('hex')}`;
+          }
+
+          const orgRes = await client.query(
+            `INSERT INTO public.organizations (name, slug, category, plan, whatsapp_phone, cpf_cnpj, enabled_modules, affiliate_code)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             RETURNING id;`,
+            [targetCompanyName, finalSlug, plan.module, plan.name, cleanPhone, cleanDoc, getPlanIncludedModules(plan), affiliateCode]
+          );
+          setupOrgId = String(orgRes.rows[0].id);
+
+          await client.query(
+            `INSERT INTO public.organization_members (organization_id, user_id, role)
+             VALUES ($1, $2, 'owner')
+             ON CONFLICT (organization_id, user_id) DO NOTHING;`,
+            [setupOrgId, setupUserId]
+          );
+
+          await client.query(
+            `INSERT INTO public.leads (organization_id, name, phone, whatsapp, email, status, service_interest)
+             VALUES ($1, $2, $3, $3, $4, 'novo', $5);`,
+            [setupOrgId, name.trim(), cleanPhone, cleanEmail, `Aguardando Pagamento - ${plan.name}`]
+          );
+        }
+
+        const intentRes = await client.query(
+          `INSERT INTO public.agillex_checkout_intents
+             (organization_id, user_id, asaas_customer_id, plan_id, billing_cycle,
+              expected_value, expected_currency, affiliate_code, status)
+           VALUES ($1, $2, $3, $4, $5, $6, 'BRL', $7, 'creating')
+           RETURNING id;`,
+          [setupOrgId, setupUserId, customer.id, plan.id, cycle, amount, affiliateCode]
+        );
+        return { intentId: String(intentRes.rows[0].id), generatedPwd };
+      });
+
+      directIntentId = directSetup.intentId;
+      directTempPassword = directSetup.generatedPwd;
+
+      if (directTempPassword) {
+        try {
+          await notificationService.notifyTrialWelcome({
+            customerName: name.trim(),
+            phone: cleanPhone,
+            email: cleanEmail,
+            planName: `${plan.name} (Aguardando Pagamento)`,
+            trialEndDate: new Date().toISOString(),
+            tempPassword: directTempPassword,
+          });
+        } catch (notifyErr) {
+          console.warn('[API Checkout] Falha ao enviar credenciais iniciais via WhatsApp:', notifyErr);
+        }
+      }
+    }
+
+    const effectiveExternalRef = hostingRef || directIntentId || affiliateExternalReference;
+
     // 2. Processar de acordo com a forma de pagamento
+    if (billingMethod === 'DEBIT_CARD') {
+      const today = new Date().toISOString().split('T')[0];
+      const payment = await asaasService.createPayment({
+        customer: customer.id,
+        billingType: 'UNDEFINED',
+        value: amount,
+        dueDate: today,
+        description,
+        externalReference: effectiveExternalRef,
+      });
+
+      if (directIntentId) {
+        await query(
+          `UPDATE public.agillex_checkout_intents
+           SET status = CASE WHEN status = 'active' THEN status ELSE 'pending' END
+           WHERE id = $1;`,
+          [directIntentId]
+        );
+      }
+
+      if (affiliateCode && affiliateCategory) {
+        try {
+          await registerAffiliatePaymentReference({
+            affiliateCode,
+            planId: plan.id,
+            category: affiliateCategory,
+            billingCycle: cycle as 'monthly' | 'yearly',
+            originalAmount: amount,
+            paymentId: payment.id,
+            manualLeadProtocol,
+          });
+        } catch (affiliateError) {
+          console.error('[API Checkout] Não foi possível persistir a referência de afiliado (Débito):', affiliateError);
+        }
+      }
+
+      return checkoutJson(request, {
+        success: true,
+        status: 'pending',
+        billingMethod: 'DEBIT_CARD',
+        paymentId: payment.id,
+        intentId: directIntentId,
+        plan: plan.name,
+        amount,
+        invoiceUrl: payment.invoiceUrl,
+        message: 'Cobrança gerada! Conclua o pagamento no Cartão de Débito pelo checkout seguro Asaas.',
+      });
+    }
     if (billingMethod === 'CREDIT_CARD') {
       if (!creditCard || !creditCard.number || !creditCard.holderName) {
         return checkoutJson(request,
@@ -544,7 +732,7 @@ export async function POST(request: Request) {
         nextDueDate,
         cycle: isYearly ? 'YEARLY' : 'MONTHLY',
         description,
-        externalReference: hostingRef || affiliateExternalReference,
+        externalReference: effectiveExternalRef,
         creditCard,
         creditCardHolderInfo: {
           name: name.trim(),
@@ -553,6 +741,16 @@ export async function POST(request: Request) {
           phone: phone.trim(),
         },
       });
+
+      if (directIntentId) {
+        await query(
+          `UPDATE public.agillex_checkout_intents
+           SET asaas_subscription_id = $1,
+               status = CASE WHEN status = 'active' THEN status ELSE 'pending' END
+           WHERE id = $2;`,
+          [subscription.id, directIntentId]
+        );
+      }
 
       if (affiliateCode && affiliateCategory) {
         try {
@@ -699,8 +897,17 @@ export async function POST(request: Request) {
         value: amount,
         dueDate: today,
         description,
-        externalReference: hostingRef || affiliateExternalReference,
+        externalReference: effectiveExternalRef,
       });
+
+      if (directIntentId) {
+        await query(
+          `UPDATE public.agillex_checkout_intents
+           SET status = CASE WHEN status = 'active' THEN status ELSE 'pending' END
+           WHERE id = $1;`,
+          [directIntentId]
+        );
+      }
 
       if (affiliateCode && affiliateCategory) {
         try {
@@ -782,8 +989,17 @@ export async function POST(request: Request) {
         value: amount,
         dueDate: dueDateStr,
         description,
-        externalReference: hostingRef || affiliateExternalReference,
+        externalReference: effectiveExternalRef,
       });
+
+      if (directIntentId) {
+        await query(
+          `UPDATE public.agillex_checkout_intents
+           SET status = CASE WHEN status = 'active' THEN status ELSE 'pending' END
+           WHERE id = $1;`,
+          [directIntentId]
+        );
+      }
 
       if (affiliateCode && affiliateCategory) {
         try {

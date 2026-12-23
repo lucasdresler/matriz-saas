@@ -89,6 +89,8 @@ export interface Organization {
   whatsappStatus: 'connected' | 'qr_ready' | 'disconnected';
   aiActive: boolean;
   totalLeads: number;
+  isTrial?: boolean;
+  trialEndsAt?: string | null;
   modules: OrganizationModules;
 }
 

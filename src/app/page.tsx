@@ -56,6 +56,7 @@ import {
   Lock,
   Eye,
   EyeOff,
+  CreditCard,
 } from 'lucide-react';
 import {
   initialOrganizations,
@@ -1927,6 +1928,35 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               <Sparkles size={15} />
               <span>Experimentar Mais Módulos</span>
             </button>
+
+            {currentOrg.slug !== 'alllogic' && (
+              <a
+                href="/plans?upgrade=true"
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  marginTop: '8px',
+                  padding: '9px 12px',
+                  borderRadius: '8px',
+                  background: currentOrg.isTrial
+                    ? 'linear-gradient(135deg, #10B981, #059669)'
+                    : 'rgba(16, 185, 129, 0.14)',
+                  border: currentOrg.isTrial ? 'none' : '1px solid rgba(16, 185, 129, 0.35)',
+                  color: currentOrg.isTrial ? '#fff' : '#34D399',
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
+                  textDecoration: 'none',
+                  cursor: 'pointer',
+                  boxShadow: currentOrg.isTrial ? '0 4px 12px rgba(16, 185, 129, 0.25)' : 'none',
+                }}
+              >
+                <CreditCard size={15} />
+                <span>{currentOrg.isTrial ? 'Assinar Plano' : 'Adicionar Módulos'}</span>
+              </a>
+            )}
           </div>
 
           {/* ADMIN MASTER (Exclusivo do Fundador/Dono na AllLogic Online & Agillex) */}

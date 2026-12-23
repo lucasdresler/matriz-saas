@@ -29,10 +29,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanInput = email.trim().toLowerCase();
+    const docDigits = cleanInput.includes('@') ? '' : cleanInput.replace(/\D/g, '');
+    const isDocumentLogin = !cleanInput.includes('@') && (docDigits.length === 11 || docDigits.length === 14);
+    const rateKey = isDocumentLogin ? docDigits : cleanInput;
     const clientIp = req.headers ? getClientIp(req.headers) : 'local';
     if (clientIp !== 'local') {
-      const rate = checkRateLimit(`login:${clientIp}:${cleanEmail}`, 20, 15 * 60 * 1000);
+      const rate = checkRateLimit(`login:${clientIp}:${rateKey}`, 20, 15 * 60 * 1000);
       if (!rate.allowed) {
         return NextResponse.json(
           { error: 'Muitas tentativas de login. Aguarde alguns minutos e tente novamente.' },
@@ -41,19 +44,26 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 1. Buscar usuário no banco de dados
+    // 1. Buscar usuário no banco de dados (por e-mail ou CPF/CNPJ)
     let userRow: any = null;
     try {
-      const res = await query(
-        'SELECT id, email, password_hash, name, role, must_change_password FROM auth.users WHERE LOWER(email) = $1 LIMIT 1;',
-        [cleanEmail]
-      );
+      const res = isDocumentLogin
+        ? await query(
+            'SELECT id, email, password_hash, name, role, must_change_password FROM auth.users WHERE cpf_cnpj = $1 LIMIT 1;',
+            [docDigits]
+          )
+        : await query(
+            'SELECT id, email, password_hash, name, role, must_change_password FROM auth.users WHERE LOWER(email) = $1 LIMIT 1;',
+            [cleanInput]
+          );
       if (res.rows.length > 0) {
         userRow = res.rows[0];
       }
     } catch (dbErr) {
       console.warn('[Auth Login] Erro ao consultar tabela auth.users:', dbErr);
     }
+
+    const cleanEmail = userRow?.email ? String(userRow.email).trim().toLowerCase() : cleanInput;
 
     let isValid = false;
     let userData = {

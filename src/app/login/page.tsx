@@ -170,7 +170,7 @@ function LoginForm() {
                 marginBottom: '7px',
               }}
             >
-              E-mail ou Usuário
+              E-mail ou CPF/CNPJ
             </label>
             <div style={{ position: 'relative' }}>
               <div
@@ -188,12 +188,13 @@ function LoginForm() {
               </div>
               <input
                 id="email"
-                type="email"
+                type="text"
+                inputMode="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="seu.email@empresa.com.br"
-                autoComplete="email"
+                placeholder="seu.email@empresa.com.br ou CPF/CNPJ"
+                autoComplete="username"
                 style={{
                   width: '100%',
                   boxSizing: 'border-box',

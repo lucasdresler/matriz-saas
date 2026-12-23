@@ -30,6 +30,8 @@ interface CheckoutSuccessData {
   message: string;
   plan: string;
   intentId?: string;
+  invoiceUrl?: string;
+  bankSlipUrl?: string;
   trialEndDate?: string;
   domain?: string;
   provisioning?: {
@@ -372,21 +374,26 @@ function CheckoutContent() {
         throw new Error(data.error || 'Ocorreu um erro ao processar o checkout.');
       }
 
-      if (data.upgrade && data.intentId) {
-        setSuccessData({
-          status: 'pending',
-          intentId: data.intentId,
-          plan: data.plan,
-          message: data.message,
-        });
-        setUpgradeIntentId(data.intentId);
-      } else if (data.billingMethod === 'PIX' && data.copyPaste) {
+      if (data.billingMethod === 'PIX' && data.copyPaste) {
         setPixData({
           qrCode: data.qrCodeBase64,
           copyPaste: data.copyPaste,
           paymentId: data.paymentId,
           statusToken: data.statusToken,
         });
+        if (data.upgrade && data.intentId) {
+          setUpgradeIntentId(data.intentId);
+        }
+      } else if (data.upgrade && data.intentId) {
+        setSuccessData({
+          status: 'pending',
+          intentId: data.intentId,
+          plan: data.plan,
+          message: data.message,
+          invoiceUrl: data.invoiceUrl,
+          bankSlipUrl: data.bankSlipUrl,
+        });
+        setUpgradeIntentId(data.intentId);
       } else {
         setSuccessData(data);
       }
@@ -566,6 +573,21 @@ function CheckoutContent() {
                   </div>
                 )}
               </div>
+
+              {successData.status === 'pending' && (successData.bankSlipUrl || successData.invoiceUrl) && (
+                <div style={{ marginBottom: '20px' }}>
+                  <a
+                    href={successData.bankSlipUrl || successData.invoiceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="checkout-submit-btn"
+                    style={{ textDecoration: 'none', display: 'inline-flex', width: 'auto', padding: '12px 24px', gap: '8px' }}
+                  >
+                    <FileText size={16} />
+                    <span>{successData.bankSlipUrl ? 'Abrir Boleto Bancário' : 'Abrir Checkout Seguro Asaas (Débito)'}</span>
+                  </a>
+                </div>
+              )}
 
               {successData.provisioning ? (
                 <a
@@ -900,8 +922,8 @@ function CheckoutContent() {
                         </label>
                         <input
                           type="text"
-                          required={!isTrial}
-                          placeholder="000.000.000-00"
+                          required
+                          placeholder="000.000.000-00 ou 00.000.000/0000-00"
                           value={formData.cpfCnpj}
                           onChange={(e) => setFormData({ ...formData, cpfCnpj: e.target.value })}
                           className="checkout-text-input"
@@ -909,7 +931,7 @@ function CheckoutContent() {
                       </div>
                     </div>
 
-                    {isUpgrade && (
+                    {isUpgrade && billingMethod === 'CREDIT_CARD' && (
                       <div className="checkout-row">
                         <div>
                           <label className="checkout-field-label">CEP de cobrança</label>
@@ -980,17 +1002,10 @@ function CheckoutContent() {
                     ) : (
                       /* Seleção e dados de pagamento */
                       <div style={{ marginTop: '14px' }}>
-                        {isUpgrade ? (
-                          <p style={{ margin: '0 0 12px', color: 'var(--color-text-muted)', fontSize: '13px', lineHeight: 1.5 }}>
-                            A assinatura será cobrada no cartão conforme o ciclo escolhido. Seu workspace será reativado após a confirmação do pagamento.
-                          </p>
-                        ) : (
                         <label className="checkout-field-label" style={{ marginBottom: '10px' }}>
                           Forma de Pagamento
                         </label>
-                        )}
 
-                        {!isUpgrade && (
                         <div className="checkout-method-tabs">
                           <button
                             type="button"
@@ -998,7 +1013,16 @@ function CheckoutContent() {
                             className={`checkout-method-choice ${billingMethod === 'CREDIT_CARD' ? 'checkout-method-choice--active-card' : ''}`}
                           >
                             <CreditCard size={18} />
-                            <span>Cartão</span>
+                            <span>Crédito</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setBillingMethod('DEBIT_CARD')}
+                            className={`checkout-method-choice ${billingMethod === 'DEBIT_CARD' ? 'checkout-method-choice--active-card' : ''}`}
+                          >
+                            <CreditCard size={18} />
+                            <span>Débito</span>
                           </button>
 
                           <button
@@ -1019,7 +1043,6 @@ function CheckoutContent() {
                             <span>Boleto</span>
                           </button>
                         </div>
-                        )}
 
                         {billingMethod === 'CREDIT_CARD' && (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -1081,6 +1104,22 @@ function CheckoutContent() {
                                 />
                               </div>
                             </div>
+                          </div>
+                        )}
+
+                        {billingMethod === 'DEBIT_CARD' && (
+                          <div
+                            style={{
+                              padding: '16px',
+                              borderRadius: 'var(--radius-sm)',
+                              backgroundColor: 'rgba(37, 99, 235, 0.08)',
+                              border: '1px solid rgba(37, 99, 235, 0.28)',
+                              fontSize: '13px',
+                              color: 'var(--color-text-muted)',
+                              lineHeight: 1.5,
+                            }}
+                          >
+                            💳 <strong>Cartão de Débito (3DS):</strong> Ao continuar, geraremos o link de pagamento seguro no Asaas com autenticação bancária 3DS para concluir no débito.
                           </div>
                         )}
 

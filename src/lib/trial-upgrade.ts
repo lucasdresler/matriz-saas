@@ -74,7 +74,11 @@ export async function activatePaidTrialUpgrade(input: {
        SET service_interest = $1, updated_at = NOW()
        WHERE organization_id = $2
          AND LOWER(email) = LOWER($3)
-         AND service_interest LIKE 'Trial 14 dias - %'
+         AND (
+           service_interest LIKE 'Trial 14 dias - %'
+           OR service_interest LIKE 'Aguardando Pagamento - %'
+           OR service_interest LIKE 'Assinatura Ativa - %'
+         )
        RETURNING id;`,
       [`Assinatura Ativa - ${plan.name}`, intent.organization_id, intent.email]
     );

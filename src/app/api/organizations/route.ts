@@ -130,7 +130,8 @@ export async function GET(request: NextRequest) {
       ? await query(
           `SELECT o.id, o.name, o.slug, o.category, o.plan, o.whatsapp_phone,
                   o.whatsapp_status, o.ai_active, o.created_at, o.enabled_modules,
-                  COUNT(DISTINCT l.id)::int AS total_leads
+                  COUNT(DISTINCT l.id)::int AS total_leads,
+                  BOOL_OR(l.service_interest LIKE 'Trial 14 dias - %') AS is_trial
            FROM public.organizations o
            LEFT JOIN public.leads l ON l.organization_id = o.id
            GROUP BY o.id
@@ -139,7 +140,8 @@ export async function GET(request: NextRequest) {
       : await query(
           `SELECT o.id, o.name, o.slug, o.category, o.plan, o.whatsapp_phone,
                   o.whatsapp_status, o.ai_active, o.created_at, o.enabled_modules,
-                  COUNT(DISTINCT l.id)::int AS total_leads
+                  COUNT(DISTINCT l.id)::int AS total_leads,
+                  BOOL_OR(l.service_interest LIKE 'Trial 14 dias - %') AS is_trial
            FROM public.organization_members om
            JOIN public.organizations o ON o.id = om.organization_id
            LEFT JOIN public.leads l ON l.organization_id = o.id
@@ -149,21 +151,34 @@ export async function GET(request: NextRequest) {
           [user.userId]
         );
 
-    const organizations = organizationsRes.rows.map((row: any) => ({
-      id: row.id as string,
-      name: row.name as string,
-      slug: row.slug as string,
-      category: row.category || '',
-      plan: row.plan || 'Starter',
-      logoColor: row.slug === 'alllogic' ? '#1F6FFF' : '#F59E0B',
-      whatsappPhone: row.whatsapp_phone || '',
-      whatsappStatus: row.whatsapp_status || 'disconnected',
-      aiActive: Boolean(row.ai_active),
-      totalLeads: Number(row.total_leads || 0),
-      createdAt: row.created_at,
-      enabledModules: row.enabled_modules || null,
-      modules: getModules(row.category, row.slug, row.plan, row.enabled_modules),
-    }));
+    const organizations = organizationsRes.rows.map((row: any) => {
+      const isTrial = row.slug !== 'alllogic' && Boolean(row.is_trial);
+      let trialEndsAt: string | null = null;
+      if (isTrial && row.created_at) {
+        const end = new Date(row.created_at);
+        if (!Number.isNaN(end.getTime())) {
+          end.setDate(end.getDate() + 14);
+          trialEndsAt = end.toISOString();
+        }
+      }
+      return {
+        id: row.id as string,
+        name: row.name as string,
+        slug: row.slug as string,
+        category: row.category || '',
+        plan: row.plan || 'Starter',
+        logoColor: row.slug === 'alllogic' ? '#1F6FFF' : '#F59E0B',
+        whatsappPhone: row.whatsapp_phone || '',
+        whatsappStatus: row.whatsapp_status || 'disconnected',
+        aiActive: Boolean(row.ai_active),
+        totalLeads: Number(row.total_leads || 0),
+        createdAt: row.created_at,
+        enabledModules: row.enabled_modules || null,
+        isTrial,
+        trialEndsAt,
+        modules: getModules(row.category, row.slug, row.plan, row.enabled_modules),
+      };
+    });
 
     return NextResponse.json({ success: true, organizations });
   } catch (error) {

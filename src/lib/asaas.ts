@@ -43,7 +43,7 @@ export interface AsaasSubscriptionInput {
 
 export interface AsaasPaymentInput {
   customer: string;
-  billingType: 'PIX' | 'BOLETO';
+  billingType: 'PIX' | 'BOLETO' | 'UNDEFINED';
   value: number;
   dueDate: string;
   description: string;
@@ -224,6 +224,16 @@ export class AsaasService {
    */
   async getPixQrCode(paymentId: string): Promise<{ encodedImage: string; payload: string; expirationDate: string }> {
     return this.request(`/payments/${paymentId}/pixQrCode`);
+  }
+
+  /**
+   * Lista os pagamentos gerados por uma assinatura
+   */
+  async getSubscriptionPayments(subscriptionId: string): Promise<AsaasPaymentResponse[]> {
+    const res = await this.request<AsaasListResponse<AsaasPaymentResponse>>(
+      `/subscriptions/${encodeURIComponent(subscriptionId)}/payments`
+    );
+    return Array.isArray(res.data) ? res.data : [];
   }
 
   /**

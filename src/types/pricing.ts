@@ -1,6 +1,6 @@
 export type ModuleType = 'atendimento' | 'agenda' | 'combo' | 'hospedagem' | 'dominio' | 'cobranca' | 'reputacao' | 'ged';
 export type BillingCycle = 'monthly' | 'yearly';
-export type BillingMethod = 'CREDIT_CARD' | 'PIX' | 'BOLETO';
+export type BillingMethod = 'CREDIT_CARD' | 'DEBIT_CARD' | 'PIX' | 'BOLETO';
 
 export interface PlanConfig {
   id: string;
