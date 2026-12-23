@@ -333,7 +333,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
   const [copiedMessage, setCopiedMessage] = useState<boolean>(false);
 
   // Estado e Logout do Usuário Autenticado
-  const [currentUser, setCurrentUser] = useState<{ id: string; email: string; name: string; role: string } | null>(null);
+  const [currentUser, setCurrentUser] = useState<{ id: string; email: string; name: string; role: string; mustChangePassword?: boolean } | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -474,6 +474,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
       setChangePassCurrent('');
       setChangePassNew('');
       setChangePassConfirm('');
+      setCurrentUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
     } catch (err: unknown) {
       setChangePassError(getErrorMessage(err, 'Erro ao comunicar com o servidor.'));
     } finally {
@@ -6903,6 +6904,168 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 Fechar
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL OBRIGATÓRIO DE TROCA DE SENHA NO PRIMEIRO ACESSO */}
+      {currentUser?.mustChangePassword && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(3, 7, 18, 0.88)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: '24px 16px',
+            overflowY: 'auto',
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '460px',
+              backgroundColor: '#0F172A',
+              borderRadius: '16px',
+              border: '1px solid rgba(56, 189, 248, 0.35)',
+              padding: '24px',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+              <ShieldCheck size={22} style={{ color: '#00F5D4', flexShrink: 0 }} />
+              <div>
+                <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff', margin: 0 }}>
+                  Troca Obrigatória de Senha
+                </h2>
+                <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '2px 0 0' }}>
+                  Primeiro acesso de <strong style={{ color: '#38BDF8' }}>{currentUser.email}</strong>. Defina uma nova senha para liberar o painel.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '14px' }}>
+              <div>
+                <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+                  Senha Provisória / Atual
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type={changePassShow ? 'text' : 'password'}
+                    value={changePassCurrent}
+                    onChange={(e) => setChangePassCurrent(e.target.value)}
+                    placeholder="Digite a senha provisória"
+                    required
+                    style={{
+                      width: '100%',
+                      padding: '9px 36px 9px 12px',
+                      borderRadius: '8px',
+                      backgroundColor: 'rgba(0, 0, 0, 0.35)',
+                      border: '1px solid var(--border-subtle)',
+                      color: '#fff',
+                      fontSize: '0.84rem',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setChangePassShow(!changePassShow)}
+                    style={{
+                      position: 'absolute',
+                      right: '8px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--text-muted)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                    }}
+                  >
+                    {changePassShow ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+                  Nova Senha (mín. 8 caracteres)
+                </label>
+                <input
+                  type={changePassShow ? 'text' : 'password'}
+                  value={changePassNew}
+                  onChange={(e) => setChangePassNew(e.target.value)}
+                  placeholder="Crie uma nova senha"
+                  required
+                  minLength={8}
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+                    border: '1px solid var(--border-subtle)',
+                    color: '#fff',
+                    fontSize: '0.84rem',
+                  }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+                  Confirmar Nova Senha
+                </label>
+                <input
+                  type={changePassShow ? 'text' : 'password'}
+                  value={changePassConfirm}
+                  onChange={(e) => setChangePassConfirm(e.target.value)}
+                  placeholder="Repita a nova senha"
+                  required
+                  minLength={8}
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+                    border: '1px solid var(--border-subtle)',
+                    color: '#fff',
+                    fontSize: '0.84rem',
+                  }}
+                />
+              </div>
+
+              {changePassError && (
+                <div style={{ fontSize: '0.76rem', color: '#EF4444', backgroundColor: 'rgba(239, 68, 68, 0.1)', padding: '8px 10px', borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.25)' }}>
+                  {changePassError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={changePassLoading}
+                style={{
+                  marginTop: '4px',
+                  padding: '10px 16px',
+                  borderRadius: '8px',
+                  background: 'linear-gradient(135deg, #2563EB, #1D4ED8)',
+                  border: 'none',
+                  color: '#fff',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  opacity: changePassLoading ? 0.7 : 1,
+                }}
+              >
+                {changePassLoading ? <Loader2 size={15} className="spin-slow" /> : <Lock size={15} />}
+                {changePassLoading ? 'Atualizando...' : 'Salvar Nova Senha e Acessar'}
+              </button>
+            </form>
           </div>
         </div>
       )}
