@@ -307,6 +307,19 @@ export async function POST(req: NextRequest) {
           [message || '', newStatus, unreadIncrement, leadId, organizationId]
         );
       } else {
+        if (sender === 'human' || body?.fromMe === true) {
+          await client.query(
+            `UPDATE public.whatsapp_webhook_events
+             SET status = 'ignored', processed_at = timezone('utc'::text, now())
+             WHERE event_id = $1;`,
+            [effectiveEventId]
+          );
+          return {
+            ignored: true,
+            reason: 'outbound_non_lead_ignored',
+          };
+        }
+
         const displayName = name?.trim() || `WhatsApp (${rawDigits.slice(-4)})`;
         const formattedPhone = formatPhoneDisplay(rawDigits);
         const defaultTags = ['WhatsApp', 'Inbound', 'Atendimento IA'];
@@ -375,6 +388,14 @@ export async function POST(req: NextRequest) {
       );
       return jsonCorrelated(
         { received: true, duplicate: true, status: result.status },
+        200,
+        correlationId
+      );
+    }
+
+    if ((result as any).ignored) {
+      return jsonCorrelated(
+        { success: true, ignored: true, reason: (result as any).reason || 'ignored' },
         200,
         correlationId
       );

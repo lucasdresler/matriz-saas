@@ -2480,9 +2480,9 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                               transition: 'transform 0.15s ease, border-color 0.15s ease',
                             }}
                           >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                              <div style={{ fontWeight: 600, fontSize: '0.88rem', color: '#fff' }}>{lead.name}</div>
-                              <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{lead.lastMessageTime}</span>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                              <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-primary)', lineHeight: 1.3 }}>{lead.name}</div>
+                              <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', flexShrink: 0 }}>{lead.lastMessageTime}</span>
                             </div>
 
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
