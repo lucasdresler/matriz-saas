@@ -100,14 +100,14 @@ export async function proxy(req: NextRequest) {
     req.method === 'GET';
   if (isM2MAgentEndpoint) {
     const apiKey = req.headers.get('x-api-key');
-    const configuredApiKey = optionalEnv('API_SECRET_KEY');
-    if (!configuredApiKey) {
-      return NextResponse.json(
-        { error: 'Não autenticado: API_SECRET_KEY não configurada.' },
-        { status: 401 }
-      );
-    }
     if (apiKey) {
+      const configuredApiKey = optionalEnv('API_SECRET_KEY');
+      if (!configuredApiKey) {
+        return NextResponse.json(
+          { error: 'Não autenticado: API_SECRET_KEY não configurada.' },
+          { status: 401 }
+        );
+      }
       // A rota valida a chave global ou credenciais granulares em n8n_api_credentials.
       return NextResponse.next();
     }

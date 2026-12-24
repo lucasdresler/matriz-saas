@@ -139,6 +139,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
 
   // Navegação Principal (Inicia na Visão Geral ao entrar no Hub)
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
+  const [atendeSubTab, setAtendeSubTab] = useState<'chat' | 'whatsapp'>('chat');
 
   // Estados do Agillex GED (Documentos reais em PostgreSQL)
   const [gedDocuments, setGedDocuments] = useState<GedDocument[]>([]);
@@ -1767,7 +1768,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <Kanban size={17} />
-                  <span style={{ fontSize: '0.86rem' }}>Funil CRM</span>
+                  <span style={{ fontSize: '0.86rem' }}>Agillex Hub</span>
                 </div>
                 <span style={{ fontSize: '0.72rem', background: 'rgba(31, 111, 255, 0.2)', color: '#93C5FD', padding: '1px 6px', borderRadius: '99px', fontWeight: 600 }}>
                   {orgLeads.length}
@@ -1859,24 +1860,6 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               >
                 <Bot size={17} />
                 <span style={{ fontSize: '0.86rem' }}>Cérebro IA & RAG</span>
-              </button>
-
-              <button
-                onClick={() => handleTabChange('whatsapp')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  padding: '9px 12px',
-                  borderRadius: '8px',
-                  backgroundColor: activeTab === 'whatsapp' ? 'rgba(31, 111, 255, 0.16)' : 'transparent',
-                  color: activeTab === 'whatsapp' ? '#60A5FA' : 'var(--text-secondary)',
-                  fontWeight: activeTab === 'whatsapp' ? 600 : 400,
-                  border: activeTab === 'whatsapp' ? '1px solid rgba(31, 111, 255, 0.35)' : '1px solid transparent',
-                }}
-              >
-                <QrCode size={17} />
-                <span style={{ fontSize: '0.86rem' }}>WhatsApp</span>
               </button>
             </div>
           )}
@@ -2049,7 +2032,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
             <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <h1 className="topbar-title" style={{ fontSize: '1.15rem', fontWeight: 700, color: '#fff', letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>
                 {activeTab === 'overview' && 'Visão Geral'}
-                {activeTab === 'kanban' && 'Funil CRM'}
+                {activeTab === 'kanban' && 'Agillex Hub — Funil CRM'}
                 {activeTab === 'livechat' && 'Agillex Atende — Live Chat WhatsApp'}
                 {activeTab === 'agenda' && 'Agillex Agenda'}
                 {activeTab === 'ai_brain' && 'Cérebro IA & RAG'}
@@ -2735,9 +2718,137 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
           )}
 
           {/* ======================================================== */}
-          {/* ABA 3: LIVE CHAT WHATSAPP COM HUMAN HANDOFF              */}
+          {/* ABA 3: AGILLEX ATENDE (LIVE CHAT + CONEXÃO WHATSAPP)     */}
           {/* ======================================================== */}
           {activeTab === 'livechat' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setAtendeSubTab('chat')}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    padding: '7px 14px',
+                    borderRadius: '8px',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    backgroundColor: atendeSubTab === 'chat' ? 'rgba(31, 111, 255, 0.18)' : 'var(--bg-surface)',
+                    color: atendeSubTab === 'chat' ? '#60A5FA' : 'var(--text-secondary)',
+                    border: atendeSubTab === 'chat' ? '1px solid rgba(31, 111, 255, 0.4)' : '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <MessageSquare size={15} />
+                  Conversas & Atendimento
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAtendeSubTab('whatsapp')}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    padding: '7px 14px',
+                    borderRadius: '8px',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    backgroundColor: atendeSubTab === 'whatsapp' ? 'rgba(16, 185, 129, 0.18)' : 'var(--bg-surface)',
+                    color: atendeSubTab === 'whatsapp' ? '#34D399' : 'var(--text-secondary)',
+                    border: atendeSubTab === 'whatsapp' ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <QrCode size={15} />
+                  Conexão WhatsApp (QR Code)
+                </button>
+              </div>
+
+              {atendeSubTab === 'whatsapp' ? (
+                <div style={{ maxWidth: '800px', margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                  <div style={{ padding: '24px', borderRadius: '16px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+                      <div>
+                        <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#fff' }}>Conexão de WhatsApp (Evolution API)</h3>
+                        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                          Conecte o número de WhatsApp da empresa <strong>{currentOrg.name}</strong> lendo o QR Code abaixo com seu celular.
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(16, 185, 129, 0.15)', color: '#34D399', padding: '4px 10px', borderRadius: '99px', fontSize: '0.75rem', fontWeight: 600 }}>
+                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#10B981' }} />
+                        Instância Conectada
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '28px', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
+                        <div
+                          style={{
+                            width: '210px',
+                            height: '210px',
+                            backgroundColor: '#fff',
+                            borderRadius: '12px',
+                            padding: '12px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            position: 'relative',
+                            boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+                          }}
+                        >
+                          {qrCodeRefreshing ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', color: '#090D16' }}>
+                              <RefreshCw size={24} className="live-indicator" />
+                              <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>Atualizando QR Code...</span>
+                            </div>
+                          ) : (
+                            <div style={{ textAlign: 'center' }}>
+                              <svg viewBox="0 0 100 100" width="170" height="170">
+                                <rect width="100" height="100" fill="#fff" />
+                                <path d="M10 10h30v30h-30z M50 10h10v10h-10z M70 10h20v20h-20z M20 20h10v10h-10z M80 20h10v10h-10z M10 60h30v30h-30z M20 70h10v10h-10z M50 50h20v10h-20z M80 50h10v20h-10z M50 70h10v20h-10z M70 80h20v10h-20z" fill="#000" />
+                              </svg>
+                              <div style={{ fontSize: '0.65rem', color: '#555', fontWeight: 600, marginTop: '4px' }}>
+                                Código #{qrCounter} · Expira em 45s
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          onClick={handleRefreshQr}
+                          style={{
+                            fontSize: '0.76rem',
+                            color: '#34D399',
+                            fontWeight: 600,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                          }}
+                        >
+                          <RefreshCw size={14} /> Gerar Novo QR Code
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                        <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)' }}>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Número Conectado</div>
+                          <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#fff' }}>{currentOrg.whatsappPhone}</div>
+                        </div>
+
+                        <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)' }}>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Provedor de Conexão</div>
+                          <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#38BDF8' }}>Evolution API (Self-Hosted / Custo R$ 0 de API)</div>
+                        </div>
+
+                        <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)' }}>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Status dos Webhooks</div>
+                          <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#34D399', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <CheckCircle2 size={14} /> Ativo e recebendo mensagens em tempo real
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
             <div className={`livechat-grid ${mobileChatView === 'chat' ? 'livechat-chat-active' : 'livechat-list-active'}`}>
               {/* Coluna Esquerda: Lista de Conversas do WhatsApp */}
               <div className="livechat-sidebar" style={{ borderRight: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden' }}>
@@ -3096,6 +3207,8 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 </div>
               )}
             </div>
+              )}
+            </div>
           )}
 
           {/* ======================================================== */}
@@ -3435,99 +3548,6 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                         </div>
                       </div>
                     ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ======================================================== */}
-          {/* ABA 6: CONEXÃO WHATSAPP (EVOLUTION API / QR CODE)        */}
-          {/* ======================================================== */}
-          {activeTab === 'whatsapp' && (
-            <div style={{ maxWidth: '800px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-              <div style={{ padding: '24px', borderRadius: '16px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px' }}>
-                  <div>
-                    <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#fff' }}>Conexão de WhatsApp (Evolution API)</h3>
-                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                      Conecte o número de WhatsApp da empresa <strong>{currentOrg.name}</strong> lendo o QR Code abaixo com seu celular.
-                    </p>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(16, 185, 129, 0.15)', color: '#34D399', padding: '4px 10px', borderRadius: '99px', fontSize: '0.75rem', fontWeight: 600 }}>
-                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#10B981' }} />
-                    Instância Conectada
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '240px 1fr', gap: '28px', alignItems: 'center' }}>
-                  {/* Bloco do QR Code */}
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
-                    <div
-                      style={{
-                        width: '210px',
-                        height: '210px',
-                        backgroundColor: '#fff',
-                        borderRadius: '12px',
-                        padding: '12px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        position: 'relative',
-                        boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
-                      }}
-                    >
-                      {qrCodeRefreshing ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', color: '#090D16' }}>
-                          <RefreshCw size={24} className="live-indicator" />
-                          <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>Atualizando QR Code...</span>
-                        </div>
-                      ) : (
-                        <div style={{ textAlign: 'center' }}>
-                          {/* QR Code SVG Visual Pattern */}
-                          <svg viewBox="0 0 100 100" width="170" height="170">
-                            <rect width="100" height="100" fill="#fff" />
-                            <path d="M10 10h30v30h-30z M50 10h10v10h-10z M70 10h20v20h-20z M20 20h10v10h-10z M80 20h10v10h-10z M10 60h30v30h-30z M20 70h10v10h-10z M50 50h20v10h-20z M80 50h10v20h-10z M50 70h10v20h-10z M70 80h20v10h-20z" fill="#000" />
-                          </svg>
-                          <div style={{ fontSize: '0.65rem', color: '#555', fontWeight: 600, marginTop: '4px' }}>
-                            Código #{qrCounter} · Expira em 45s
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      onClick={handleRefreshQr}
-                      style={{
-                        fontSize: '0.76rem',
-                        color: '#34D399',
-                        fontWeight: 600,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                      }}
-                    >
-                      <RefreshCw size={14} /> Gerar Novo QR Code
-                    </button>
-                  </div>
-
-                  {/* Informações da Conexão */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)' }}>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Número Conectado</div>
-                      <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#fff' }}>{currentOrg.whatsappPhone}</div>
-                    </div>
-
-                    <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)' }}>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Provedor de Conexão</div>
-                      <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#38BDF8' }}>Evolution API (Self-Hosted / Custo R$ 0 de API)</div>
-                    </div>
-
-                    <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)' }}>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Status dos Webhooks</div>
-                      <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#34D399', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <CheckCircle2 size={14} /> Ativo e recebendo mensagens em tempo real
-                      </div>
-                    </div>
                   </div>
                 </div>
               </div>
@@ -6769,7 +6789,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   <Settings size={20} />
                 </div>
                 <div>
-                  <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#fff', margin: 0 }}>
+                  <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
                     Configurações do Workspace
                   </h3>
                   <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
@@ -6803,7 +6823,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Nome da Empresa / Tenant:</span>
-                <span style={{ fontSize: '0.86rem', fontWeight: 600, color: '#fff' }}>{currentOrg.name}</span>
+                <span style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)' }}>{currentOrg.name}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Segmento:</span>
@@ -6817,9 +6837,9 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                     fontWeight: 700,
                     padding: '2px 8px',
                     borderRadius: '99px',
-                    backgroundColor: 'rgba(37, 99, 235, 0.2)',
-                    color: '#60A5FA',
-                    border: '1px solid rgba(59, 130, 246, 0.3)',
+                    backgroundColor: '#DBEAFE',
+                    color: '#1D4ED8',
+                    border: '1px solid #93C5FD',
                   }}
                 >
                   {currentOrg.plan}
@@ -6827,7 +6847,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>WhatsApp Conectado:</span>
-                <span style={{ fontSize: '0.84rem', color: '#10B981', fontWeight: 600 }}>{currentOrg.whatsappPhone}</span>
+                <span style={{ fontSize: '0.84rem', color: '#059669', fontWeight: 600 }}>{currentOrg.whatsappPhone}</span>
               </div>
             </div>
 
@@ -6843,7 +6863,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                     marginBottom: '16px',
                   }}
                 >
-                  <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#fff', marginBottom: '6px' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '6px' }}>
                     Link da Agenda Pública dos Clientes:
                   </div>
                   <div
@@ -6851,16 +6871,17 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                       display: 'flex',
                       alignItems: 'center',
                       gap: '8px',
-                      backgroundColor: 'rgba(0, 0, 0, 0.3)',
+                      backgroundColor: '#F8FAFC',
                       padding: '8px 12px',
                       borderRadius: '8px',
-                      border: '1px solid var(--border-subtle)',
+                      border: '1px solid #CBD5E1',
                     }}
                   >
                     <span
                       style={{
                         fontSize: '0.78rem',
-                        color: '#38BDF8',
+                        color: '#0284C7',
+                        fontWeight: 600,
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
@@ -6876,12 +6897,12 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                         setTimeout(() => setCopiedLink(false), 2000);
                       }}
                       style={{
-                        padding: '4px 8px',
+                        padding: '4px 10px',
                         borderRadius: '6px',
                         fontSize: '0.72rem',
                         fontWeight: 600,
-                        backgroundColor: copiedLink ? '#10B981' : 'rgba(255, 255, 255, 0.1)',
-                        color: '#fff',
+                        backgroundColor: copiedLink ? '#10B981' : '#E2E8F0',
+                        color: copiedLink ? '#fff' : '#0F172A',
                         border: 'none',
                         cursor: 'pointer',
                         display: 'flex',
@@ -6923,20 +6944,20 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   justifyContent: 'space-between',
                   padding: '12px 16px',
                   borderRadius: '10px',
-                  backgroundColor: 'rgba(16, 185, 129, 0.08)',
-                  border: '1px solid rgba(16, 185, 129, 0.25)',
-                  color: '#fff',
+                  backgroundColor: '#ECFDF5',
+                  border: '1px solid #A7F3D0',
+                  color: '#065F46',
                   textDecoration: 'none',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <DollarSign size={18} style={{ color: '#10B981' }} />
+                  <DollarSign size={18} style={{ color: '#059669' }} />
                   <div>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 600 }}>Assinatura & Faturamento Asaas</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Gerenciar plano, faturas e métodos de pagamento</div>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#065F46' }}>Assinatura & Faturamento Asaas</div>
+                    <div style={{ fontSize: '0.72rem', color: '#047857' }}>Gerenciar plano, faturas e métodos de pagamento</div>
                   </div>
                 </div>
-                <ExternalLink size={14} style={{ color: '#10B981' }} />
+                <ExternalLink size={14} style={{ color: '#059669' }} />
               </a>
             </div>
 
@@ -6952,13 +6973,13 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <ShieldCheck size={18} style={{ color: '#00F5D4' }} />
+                  <ShieldCheck size={18} style={{ color: '#0284C7' }} />
                   <div>
-                    <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#fff' }}>
+                    <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                       Segurança da Conta & Alteração de Senha
                     </div>
                     <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                      Logado como: <strong style={{ color: '#38BDF8' }}>{currentUser?.email || 'admin@alllogiconline.com.br'}</strong>
+                      Logado como: <strong style={{ color: '#0284C7' }}>{currentUser?.email || 'admin@alllogiconline.com.br'}</strong>
                     </div>
                   </div>
                 </div>
@@ -6980,9 +7001,9 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                         width: '100%',
                         padding: '8px 36px 8px 12px',
                         borderRadius: '8px',
-                        backgroundColor: 'rgba(0, 0, 0, 0.3)',
-                        border: '1px solid var(--border-subtle)',
-                        color: '#fff',
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid #CBD5E1',
+                        color: '#0F172A',
                         fontSize: '0.82rem',
                       }}
                     />
@@ -7023,9 +7044,9 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                         width: '100%',
                         padding: '8px 12px',
                         borderRadius: '8px',
-                        backgroundColor: 'rgba(0, 0, 0, 0.3)',
-                        border: '1px solid var(--border-subtle)',
-                        color: '#fff',
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid #CBD5E1',
+                        color: '#0F172A',
                         fontSize: '0.82rem',
                       }}
                     />
@@ -7046,9 +7067,9 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                         width: '100%',
                         padding: '8px 12px',
                         borderRadius: '8px',
-                        backgroundColor: 'rgba(0, 0, 0, 0.3)',
-                        border: '1px solid var(--border-subtle)',
-                        color: '#fff',
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid #CBD5E1',
+                        color: '#0F172A',
                         fontSize: '0.82rem',
                       }}
                     />
