@@ -1,4 +1,4 @@
-export type ModuleType = 'atendimento' | 'agenda' | 'combo' | 'hospedagem' | 'dominio' | 'cobranca' | 'reputacao' | 'ged';
+export type ModuleType = 'atendimento' | 'agenda' | 'combo' | 'hospedagem' | 'vps' | 'dominio' | 'cobranca' | 'reputacao' | 'ged';
 export type BillingCycle = 'monthly' | 'yearly';
 export type BillingMethod = 'CREDIT_CARD' | 'DEBIT_CARD' | 'PIX' | 'BOLETO';
 
@@ -367,6 +367,84 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
       'Certificado SSL Grátis e Renovação Automática',
       'Gestão Técnica e Apontamento DNS Inclusos',
       'Painel de Controle cPanel Oficial em Português',
+    ],
+  },
+
+  // --- Servidores VPS & Nuvem Dedicada ---
+  'vps-start': {
+    id: 'vps-start',
+    name: 'VPS Start',
+    module: 'vps',
+    badge: 'Entrada',
+    tagline: 'Para aplicações web, APIs, n8n e sites de alto tráfego.',
+    priceMonthly: 149.90,
+    priceYearlyMonthly: 129.90,
+    annualTotal: 1558.80,
+    storage: '60 GB NVMe',
+    features: [
+      '2 vCPU e 4 GB de Memória RAM',
+      '60 GB de Armazenamento NVMe',
+      '2 TB de Tráfego mensal',
+      'Backup semanal automático',
+      'VPS Linux / Docker Gerenciada AllLogic',
+      'Firewall + SSL Cloudflare inclusos',
+    ],
+  },
+  'vps-pro': {
+    id: 'vps-pro',
+    name: 'VPS Pro',
+    module: 'vps',
+    badge: 'Mais Escolhido',
+    tagline: 'Equilíbrio ideal para sistemas SaaS, ERPs e automações contínuas.',
+    priceMonthly: 249.90,
+    priceYearlyMonthly: 219.90,
+    annualTotal: 2638.80,
+    storage: '120 GB NVMe',
+    features: [
+      '4 vCPU e 8 GB de Memória RAM',
+      '120 GB de Armazenamento NVMe',
+      '4 TB de Tráfego mensal',
+      'Backup diário automatizado',
+      'VPS Linux / Docker + Monitoramento 24/7',
+      'WAF + Firewall + SSL inclusos',
+    ],
+  },
+  'cloud-business': {
+    id: 'cloud-business',
+    name: 'Cloud Business',
+    module: 'vps',
+    badge: 'Recursos Dedicados',
+    tagline: 'Recursos dedicados para operações críticas sem vizinhos ruidosos.',
+    priceMonthly: 449.90,
+    priceYearlyMonthly: 389.90,
+    annualTotal: 4678.80,
+    storage: '240 GB NVMe',
+    features: [
+      '8 vCPU Dedicadas e 16 GB de Memória RAM',
+      '240 GB de Armazenamento NVMe',
+      '8 TB de Tráfego mensal',
+      'Backup diário + Snapshot',
+      'Nuvem Dedicada Isolada',
+      'WAF + Mitigação DDoS + Suporte Prioritário',
+    ],
+  },
+  'cloud-enterprise': {
+    id: 'cloud-enterprise',
+    name: 'Cloud Enterprise',
+    module: 'vps',
+    badge: 'Alta Disponibilidade',
+    tagline: 'Infraestrutura corporativa sob medida com alta disponibilidade.',
+    priceMonthly: 799.90,
+    priceYearlyMonthly: 699.90,
+    annualTotal: 8398.80,
+    storage: '500 GB NVMe',
+    features: [
+      '16 vCPU Dedicadas e 32 GB de Memória RAM',
+      '500 GB de Armazenamento NVMe',
+      'Tráfego Ilimitado*',
+      'Backup diário + Disaster Recovery',
+      'Nuvem Dedicada Exclusiva com SLA dedicado',
+      'WAF + DDoS + VPN Privada',
     ],
   },
 

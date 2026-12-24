@@ -70,6 +70,12 @@ const MODULE_HEADER_CONTENT: Record<
     subtitle:
       'Ativação automatizada de cPanel, certificado SSL incluso e suporte técnico de alta disponibilidade.',
   },
+  vps: {
+    title: 'Contratação Segura de Servidor VPS & Cloud',
+    trialTitle: 'Contratação Segura de Servidor VPS & Cloud',
+    subtitle:
+      'Infraestrutura Linux/Docker gerenciada em nuvem com backups automáticos, firewall e monitoramento 24/7.',
+  },
   dominio: {
     title: 'Contratação Segura de Domínio Oficial',
     trialTitle: 'Contratação Segura de Domínio Oficial',
@@ -117,9 +123,11 @@ function CheckoutContent() {
       ? 'agenda_intermediario'
       : initialModule === 'hospedagem'
       ? 'hospedagem_profissional'
+      : initialModule === 'vps'
+      ? 'vps-pro'
       : 'combo');
   const initialCycle = (searchParams.get('ciclo') as BillingCycle) || 'monthly';
-  const initialTrial = !isUpgrade && searchParams.get('trial') === 'true' && initialModule !== 'hospedagem';
+  const initialTrial = !isUpgrade && searchParams.get('trial') === 'true' && initialModule !== 'hospedagem' && initialModule !== 'vps';
   const initialEmail = searchParams.get('email') || '';
   const initialName = searchParams.get('nome') || searchParams.get('name') || '';
   const initialCompanyName = searchParams.get('empresa') || searchParams.get('companyName') || '';
@@ -348,7 +356,7 @@ function CheckoutContent() {
         cycle,
         billingMethod,
         upgrade: isUpgrade,
-        isTrial: selectedModule === 'hospedagem' ? false : isTrial,
+        isTrial: selectedModule === 'hospedagem' || selectedModule === 'vps' ? false : isTrial,
         domain: domain.trim(),
         creditCard:
           billingMethod === 'CREDIT_CARD' && !isTrial
@@ -821,7 +829,7 @@ function CheckoutContent() {
                     <Lock size={16} />
                     <span>Contratação do plano para este workspace</span>
                   </span>
-                ) : selectedModule !== 'hospedagem' ? (
+                ) : selectedModule !== 'hospedagem' && selectedModule !== 'vps' ? (
                   <button
                     type="button"
                     onClick={() => setIsTrial(!isTrial)}

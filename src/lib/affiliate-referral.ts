@@ -6,7 +6,7 @@ const AFFILIATE_CODE_PATTERN = /^AL-(?:[A-F0-9]{8}|[0-9]{5})$/;
 export type AffiliateCategory = 'saas' | 'hosting' | 'website' | 'custom';
 
 export function getAffiliateCategoryForModule(module: string): AffiliateCategory | null {
-  if (module === 'hospedagem') return 'hosting';
+  if (module === 'hospedagem' || module === 'vps') return 'hosting';
   // Os seis produtos comerciais são Agenda, Atende, Hub/Combo, Cobrança,
   // Reputação e GED. CRM é módulo integrante do Atende, não produto separado.
   if (['combo', 'agenda', 'atendimento', 'cobranca', 'reputacao', 'ged'].includes(module)) return 'saas';
