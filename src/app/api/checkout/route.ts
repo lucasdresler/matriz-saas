@@ -528,6 +528,12 @@ export async function POST(request: Request) {
       cpfCnpj: cpfCnpj.trim(),
       phone: phone.trim(),
       companyName: (typeof companyName === 'string' && companyName.trim()) || name.trim(),
+      postalCode: typeof body.postalCode === 'string' ? body.postalCode.trim() : undefined,
+      address: typeof body.address === 'string' ? body.address.trim() : undefined,
+      addressNumber: typeof body.addressNumber === 'string' ? body.addressNumber.trim() : undefined,
+      complement: typeof body.complement === 'string' ? body.complement.trim() : undefined,
+      province: typeof body.neighborhood === 'string' ? body.neighborhood.trim() : undefined,
+      municipalInscription: typeof body.municipalRegistration === 'string' ? body.municipalRegistration.trim() : undefined,
     });
 
     const hostingRef = plan.module === 'hospedagem' && cleanDomain

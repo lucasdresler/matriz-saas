@@ -10,6 +10,12 @@ export interface AsaasCustomerInput {
   phone?: string;
   mobilePhone?: string;
   companyName?: string;
+  postalCode?: string;
+  address?: string;
+  addressNumber?: string;
+  complement?: string;
+  province?: string;
+  municipalInscription?: string;
 }
 
 export interface AsaasCreditCard {
@@ -157,6 +163,12 @@ export class AsaasService {
         cpfCnpj: cleanCpfCnpj,
         mobilePhone: input.phone || input.mobilePhone,
         company: input.companyName,
+        postalCode: input.postalCode ? input.postalCode.replace(/\D/g, '') : undefined,
+        address: input.address || undefined,
+        addressNumber: input.addressNumber || undefined,
+        complement: input.complement || undefined,
+        province: input.province || undefined,
+        municipalInscription: input.municipalInscription || undefined,
         notificationDisabled: false,
       }),
     });

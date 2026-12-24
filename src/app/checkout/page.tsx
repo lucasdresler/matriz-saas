@@ -183,14 +183,22 @@ function CheckoutContent() {
   }, []);
 
   // Formulário
+  const [personType, setPersonType] = useState<'pf' | 'pj'>('pj');
   const [formData, setFormData] = useState({
     name: initialName,
     email: initialEmail,
     phone: initialPhone,
     cpfCnpj: '',
     companyName: initialCompanyName,
+    tradeName: '',
+    municipalRegistration: '',
     postalCode: '',
+    address: '',
     addressNumber: '',
+    complement: '',
+    neighborhood: '',
+    city: '',
+    state: '',
   });
 
   // Cartão de crédito
@@ -352,6 +360,7 @@ function CheckoutContent() {
 
       const payload = {
         ...formData,
+        personType,
         planId: currentPlan.id,
         cycle,
         billingMethod,
@@ -869,20 +878,65 @@ function CheckoutContent() {
                   </h2>
 
                   <form onSubmit={handleSubmit} className="checkout-form-group">
-                    <div>
-                      <label className="checkout-field-label">
-                        Nome do Negócio / Razão Social
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Ex: Clínica Vitta ou Consultoria Ribeiro"
-                        value={formData.companyName}
-                        onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
-                        disabled={isUpgrade}
-                        className="checkout-text-input"
-                      />
-                    </div>
+                    {!isTrial && !isUpgrade && (
+                      <div>
+                        <label className="checkout-field-label">Tipo de Cadastro *</label>
+                        <select
+                          value={personType}
+                          onChange={(e) => {
+                            const nextType = e.target.value === 'pf' ? 'pf' : 'pj';
+                            setPersonType(nextType);
+                            setFormData((prev) => ({ ...prev, cpfCnpj: '' }));
+                          }}
+                          className="checkout-text-input"
+                        >
+                          <option value="pj">Pessoa Jurídica (CNPJ)</option>
+                          <option value="pf">Pessoa Física (CPF)</option>
+                        </select>
+                      </div>
+                    )}
+
+                    {(isTrial || personType === 'pj') && (
+                      <div>
+                        <label className="checkout-field-label">
+                          {isTrial ? 'Nome do Negócio / Razão Social' : 'Razão Social *'}
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Ex: Clínica Vitta Ltda ou Consultoria Ribeiro"
+                          value={formData.companyName}
+                          onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
+                          disabled={isUpgrade}
+                          className="checkout-text-input"
+                        />
+                      </div>
+                    )}
+
+                    {!isTrial && personType === 'pj' && (
+                      <div className="checkout-row">
+                        <div>
+                          <label className="checkout-field-label">Nome Fantasia</label>
+                          <input
+                            type="text"
+                            placeholder="Ex: Clínica Vitta"
+                            value={formData.tradeName}
+                            onChange={(e) => setFormData({ ...formData, tradeName: e.target.value })}
+                            className="checkout-text-input"
+                          />
+                        </div>
+                        <div>
+                          <label className="checkout-field-label">Inscrição Municipal (CCM)</label>
+                          <input
+                            type="text"
+                            placeholder="Opcional ou Isento"
+                            value={formData.municipalRegistration}
+                            onChange={(e) => setFormData({ ...formData, municipalRegistration: e.target.value })}
+                            className="checkout-text-input"
+                          />
+                        </div>
+                      </div>
+                    )}
 
                     {selectedModule === 'hospedagem' && (
                       <div>
@@ -912,26 +966,33 @@ function CheckoutContent() {
                     <div className="checkout-row">
                       <div>
                         <label className="checkout-field-label">
-                          Seu Nome Completo
+                          {!isTrial && personType === 'pj' ? 'Nome do Responsável *' : 'Seu Nome Completo *'}
                         </label>
                         <input
                           type="text"
                           required
-                          placeholder="Nome do responsável"
+                          placeholder={!isTrial && personType === 'pj' ? 'Nome completo do responsável' : 'Seu nome completo'}
                           value={formData.name}
-                          onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setFormData((prev) => ({
+                              ...prev,
+                              name: val,
+                              companyName: !isTrial && personType === 'pf' ? val : prev.companyName,
+                            }));
+                          }}
                           disabled={isUpgrade}
                           className="checkout-text-input"
                         />
                       </div>
                       <div>
                         <label className="checkout-field-label">
-                          CPF ou CNPJ
+                          {isTrial ? 'CPF ou CNPJ' : personType === 'pj' ? 'CNPJ *' : 'CPF *'}
                         </label>
                         <input
                           type="text"
                           required
-                          placeholder="000.000.000-00 ou 00.000.000/0000-00"
+                          placeholder={isTrial ? '000.000.000-00 ou 00.000.000/0000-00' : personType === 'pj' ? '00.000.000/0000-00' : '000.000.000-00'}
                           value={formData.cpfCnpj}
                           onChange={(e) => setFormData({ ...formData, cpfCnpj: e.target.value })}
                           className="checkout-text-input"
@@ -939,32 +1000,116 @@ function CheckoutContent() {
                       </div>
                     </div>
 
-                    {isUpgrade && billingMethod === 'CREDIT_CARD' && (
-                      <div className="checkout-row">
-                        <div>
-                          <label className="checkout-field-label">CEP de cobrança</label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            required
-                            placeholder="00000-000"
-                            value={formData.postalCode}
-                            onChange={(e) => setFormData({ ...formData, postalCode: e.target.value })}
-                            className="checkout-text-input"
-                          />
+                    {!isTrial && (
+                      <>
+                        <div className="checkout-row">
+                          <div>
+                            <label className="checkout-field-label">CEP *</label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              required
+                              maxLength={9}
+                              placeholder="00000-000"
+                              value={formData.postalCode}
+                              onChange={async (e) => {
+                                const digits = e.target.value.replace(/\D/g, '').slice(0, 8);
+                                const masked = digits.replace(/^(\d{5})(\d)/, '$1-$2');
+                                setFormData((prev) => ({ ...prev, postalCode: masked }));
+                                if (digits.length === 8) {
+                                  try {
+                                    const r = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
+                                    const d = await r.json();
+                                    if (!d.erro) {
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        address: prev.address || d.logradouro || '',
+                                        neighborhood: prev.neighborhood || d.bairro || '',
+                                        city: prev.city || d.localidade || '',
+                                        state: prev.state || d.uf || '',
+                                      }));
+                                    }
+                                  } catch {
+                                    // Preenchimento manual segue disponível
+                                  }
+                                }
+                              }}
+                              className="checkout-text-input"
+                            />
+                          </div>
+                          <div>
+                            <label className="checkout-field-label">Logradouro *</label>
+                            <input
+                              type="text"
+                              required
+                              placeholder="Rua, Avenida, Alameda..."
+                              value={formData.address}
+                              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                              className="checkout-text-input"
+                            />
+                          </div>
                         </div>
-                        <div>
-                          <label className="checkout-field-label">Número do endereço de cobrança</label>
-                          <input
-                            type="text"
-                            required
-                            placeholder="Número"
-                            value={formData.addressNumber}
-                            onChange={(e) => setFormData({ ...formData, addressNumber: e.target.value })}
-                            className="checkout-text-input"
-                          />
+
+                        <div className="checkout-row">
+                          <div>
+                            <label className="checkout-field-label">Número *</label>
+                            <input
+                              type="text"
+                              required
+                              placeholder="Ex: 123 ou S/N"
+                              value={formData.addressNumber}
+                              onChange={(e) => setFormData({ ...formData, addressNumber: e.target.value })}
+                              className="checkout-text-input"
+                            />
+                          </div>
+                          <div>
+                            <label className="checkout-field-label">Complemento</label>
+                            <input
+                              type="text"
+                              placeholder="Sala, Bloco, Apto..."
+                              value={formData.complement}
+                              onChange={(e) => setFormData({ ...formData, complement: e.target.value })}
+                              className="checkout-text-input"
+                            />
+                          </div>
                         </div>
-                      </div>
+
+                        <div className="checkout-row">
+                          <div>
+                            <label className="checkout-field-label">Bairro *</label>
+                            <input
+                              type="text"
+                              required
+                              placeholder="Bairro"
+                              value={formData.neighborhood}
+                              onChange={(e) => setFormData({ ...formData, neighborhood: e.target.value })}
+                              className="checkout-text-input"
+                            />
+                          </div>
+                          <div>
+                            <label className="checkout-field-label">Cidade / UF *</label>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 78px', gap: '8px' }}>
+                              <input
+                                type="text"
+                                required
+                                placeholder="Cidade"
+                                value={formData.city}
+                                onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                                className="checkout-text-input"
+                              />
+                              <input
+                                type="text"
+                                required
+                                maxLength={2}
+                                placeholder="UF"
+                                value={formData.state}
+                                onChange={(e) => setFormData({ ...formData, state: e.target.value.toUpperCase() })}
+                                className="checkout-text-input"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </>
                     )}
 
                     <div className="checkout-row">
