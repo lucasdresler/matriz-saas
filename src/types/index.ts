@@ -78,6 +78,14 @@ export interface CobrancaNotificationLog {
   description?: string;
 }
 
+export interface PartnerBranding {
+  brandName: string;
+  brandSubtitle?: string;
+  logoUrl?: string;
+  primaryColor: string;
+  customDomain?: string;
+}
+
 export interface Organization {
   id: string;
   name: string;
@@ -91,6 +99,9 @@ export interface Organization {
   totalLeads: number;
   isTrial?: boolean;
   trialEndsAt?: string | null;
+  parentPartnerId?: string | null;
+  monthlyPriceCents?: number;
+  branding?: PartnerBranding;
   modules: OrganizationModules;
 }
 

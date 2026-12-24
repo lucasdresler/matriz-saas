@@ -1487,7 +1487,36 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
   const scheduledCount = orgLeads.filter((l) => l.status === 'agendado').length;
   const inAiChatCount = orgLeads.filter((l) => l.status === 'em_atendimento').length;
   const followupCount = orgLeads.filter((l) => l.status === 'aguardando_followup').length;
-  const totalMrr = saasClients.reduce((acc, curr) => acc + curr.mrr, 0);
+
+  const isPartnerOrSuperAdmin =
+    (currentUser?.role === 'super_admin' && currentOrg.slug === 'alllogic') ||
+    currentUser?.role === 'agency_admin';
+
+  const managedOrgs =
+    currentUser?.role === 'super_admin'
+      ? organizations.filter((o) => o.slug !== 'alllogic')
+      : organizations.filter((o) => o.parentPartnerId === currentOrg.id);
+
+  const totalMrr = managedOrgs.reduce(
+    (acc, o) => acc + Math.round((o.monthlyPriceCents || 0) / 100),
+    0
+  );
+
+  const [wlBrandName, setWlBrandName] = useState(currentOrg.branding?.brandName || 'Agillex');
+  const [wlBrandSubtitle, setWlBrandSubtitle] = useState(currentOrg.branding?.brandSubtitle || 'Ecossistema');
+  const [wlLogoUrl, setWlLogoUrl] = useState(currentOrg.branding?.logoUrl || '');
+  const [wlPrimaryColor, setWlPrimaryColor] = useState(currentOrg.branding?.primaryColor || '#1F6FFF');
+  const [wlCustomDomain, setWlCustomDomain] = useState(currentOrg.branding?.customDomain || '');
+  const [wlSaving, setWlSaving] = useState(false);
+  const [wlSavedMsg, setWlSavedMsg] = useState('');
+
+  useEffect(() => {
+    setWlBrandName(currentOrg.branding?.brandName || 'Agillex');
+    setWlBrandSubtitle(currentOrg.branding?.brandSubtitle || 'Ecossistema');
+    setWlLogoUrl(currentOrg.branding?.logoUrl || '');
+    setWlPrimaryColor(currentOrg.branding?.primaryColor || '#1F6FFF');
+    setWlCustomDomain(currentOrg.branding?.customDomain || '');
+  }, [currentOrg.id, currentOrg.branding?.brandName, currentOrg.branding?.brandSubtitle, currentOrg.branding?.logoUrl, currentOrg.branding?.primaryColor, currentOrg.branding?.customDomain]);
 
   return (
     <div className="app-layout">
@@ -1509,21 +1538,35 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 width: '40px',
                 height: '40px',
                 borderRadius: '12px',
-                background: 'linear-gradient(135deg, #1F6FFF 0%, #00F5D4 100%)',
+                background: currentOrg.branding?.logoUrl
+                  ? '#0F172A'
+                  : `linear-gradient(135deg, ${currentOrg.branding?.primaryColor || '#1F6FFF'} 0%, #00F5D4 100%)`,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: '0 0 20px rgba(0, 245, 212, 0.4)',
+                boxShadow: '0 0 20px rgba(0, 245, 212, 0.35)',
                 flexShrink: 0,
+                overflow: 'hidden',
               }}
             >
-              <Bot size={22} color="#060B18" strokeWidth={2.4} />
+              {currentOrg.branding?.logoUrl ? (
+                <img src={currentOrg.branding.logoUrl} alt={currentOrg.branding.brandName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              ) : (
+                <Bot size={22} color="#060B18" strokeWidth={2.4} />
+              )}
             </div>
             <div>
               <div style={{ fontWeight: 800, fontSize: '1.16rem', letterSpacing: '-0.02em', color: '#fff', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                Agillex Hub <span style={{ fontSize: '0.64rem', background: 'rgba(0, 245, 212, 0.15)', color: '#00F5D4', padding: '1px 6px', borderRadius: '4px', border: '1px solid rgba(0, 245, 212, 0.3)', fontWeight: 700 }}>PRO</span>
+                {currentOrg.branding?.brandName && currentOrg.branding.brandName !== 'Agillex'
+                  ? currentOrg.branding.brandName
+                  : 'Agillex Hub'}{' '}
+                <span style={{ fontSize: '0.64rem', background: 'rgba(0, 245, 212, 0.15)', color: '#00F5D4', padding: '1px 6px', borderRadius: '4px', border: '1px solid rgba(0, 245, 212, 0.3)', fontWeight: 700 }}>PRO</span>
               </div>
-              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Engenharia de Soluções Digitais</div>
+              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                {currentOrg.branding?.brandSubtitle && currentOrg.branding.brandSubtitle !== 'Ecossistema'
+                  ? currentOrg.branding.brandSubtitle
+                  : 'Engenharia de Soluções Digitais'}
+              </div>
             </div>
           </div>
           <button
@@ -1541,7 +1584,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
           <div style={{ fontSize: '0.68rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '6px', letterSpacing: '0.05em' }}>
             Empresa
           </div>
-          {currentUser?.role === 'super_admin' && organizations.length > 1 ? (
+          {(currentUser?.role === 'super_admin' || currentUser?.role === 'agency_admin') && organizations.length > 1 ? (
             <div style={{ position: 'relative' }}>
               <button
                 onClick={() => setOrgDropdownOpen(!orgDropdownOpen)}
@@ -1917,7 +1960,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               </a>
             )}
 
-            {currentUser?.role === 'super_admin' && currentOrg.slug === 'alllogic' && (
+            {isPartnerOrSuperAdmin && (
               <button
                 onClick={() => handleTabChange('saas')}
                 style={{
@@ -1938,7 +1981,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   <span style={{ fontSize: '0.84rem' }}>Painel SaaS & MRR</span>
                 </div>
                 <span style={{ fontSize: '0.62rem', background: '#8B5CF6', color: '#fff', padding: '1px 5px', borderRadius: '4px', fontWeight: 700 }}>
-                  ADMIN
+                  {currentUser?.role === 'agency_admin' ? 'PARCEIRO' : 'ADMIN'}
                 </span>
               </button>
             )}
@@ -3557,7 +3600,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
           {/* ======================================================== */}
           {/* ABA 7: GESTÃO SAAS & AGÊNCIA (SUPER ADMIN)               */}
           {/* ======================================================== */}
-          {activeTab === 'saas' && currentUser?.role === 'super_admin' && currentOrg.slug === 'alllogic' && (
+          {activeTab === 'saas' && isPartnerOrSuperAdmin && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
               <div
                 style={{
@@ -3595,11 +3638,30 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#fff' }}>Empresas Cadastradas na Plataforma</h3>
                   <button
-                    onClick={() => {
+                    onClick={async () => {
                       const cName = prompt('Nome do novo cliente / empresa:');
-                      const cPlan = prompt('Plano (Starter, Pro, Agência VIP):') || 'Starter';
-                      if (cName) {
-                        alert(`Cliente ${cName} cadastrado com sucesso no plano ${cPlan}!`);
+                      if (!cName) return;
+                      const cPlan = prompt('Plano (Agillex Hub Pro, Agenda Pro, Atende Pro):') || 'Agillex Hub Pro';
+                      const cPrice = Number(prompt('Valor mensal cobrado do cliente (ex: 249.90):') || '0');
+                      try {
+                        const res = await fetch('/api/organizations', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            name: cName,
+                            plan: cPlan,
+                            category: 'Combo',
+                            monthlyPrice: Number.isFinite(cPrice) ? cPrice : 0,
+                          }),
+                        });
+                        const data = await res.json();
+                        if (!res.ok || !data?.organization) {
+                          alert(data?.error || 'Erro ao cadastrar sub-cliente.');
+                          return;
+                        }
+                        setOrganizations((prev) => [...prev, data.organization]);
+                      } catch {
+                        alert('Erro de rede ao cadastrar sub-cliente.');
                       }
                     }}
                     style={{
@@ -3620,49 +3682,167 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                     <tr style={{ backgroundColor: 'var(--bg-surface-elevated)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-muted)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
                       <th style={{ padding: '12px 16px' }}>Empresa / Cliente</th>
                       <th style={{ padding: '12px 16px' }}>Plano</th>
-                      <th style={{ padding: '12px 16px' }}>Instâncias WhatsApp</th>
-                      <th style={{ padding: '12px 16px' }}>Leads este Mês</th>
+                      <th style={{ padding: '12px 16px' }}>WhatsApp</th>
+                      <th style={{ padding: '12px 16px' }}>Leads Totais</th>
                       <th style={{ padding: '12px 16px' }}>Mensalidade (MRR)</th>
                       <th style={{ padding: '12px 16px' }}>Status</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {saasClients.map((client) => (
-                      <tr key={client.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                        <td style={{ padding: '14px 16px' }}>
-                          <div style={{ fontWeight: 600, color: '#fff' }}>{client.company}</div>
-                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{client.name} · {client.email}</div>
-                        </td>
-                        <td style={{ padding: '14px 16px' }}>
-                          <span
-                            style={{
-                              fontSize: '0.75rem',
-                              padding: '2px 8px',
-                              borderRadius: '4px',
-                              fontWeight: 600,
-                              backgroundColor:
-                                client.plan === 'Agência VIP' ? 'rgba(139, 92, 246, 0.2)' :
-                                client.plan === 'Pro' ? 'rgba(59, 130, 246, 0.2)' : 'rgba(255, 255, 255, 0.1)',
-                              color:
-                                client.plan === 'Agência VIP' ? '#C4B5FD' :
-                                client.plan === 'Pro' ? '#93C5FD' : '#E2E8F0',
-                            }}
-                          >
-                            {client.plan}
-                          </span>
-                        </td>
-                        <td style={{ padding: '14px 16px', color: 'var(--text-secondary)' }}>{client.instancesCount} número(s)</td>
-                        <td style={{ padding: '14px 16px', color: '#fff', fontWeight: 600 }}>{client.leadsThisMonth}</td>
-                        <td style={{ padding: '14px 16px', color: '#34D399', fontWeight: 700 }}>R$ {client.mrr}/mês</td>
-                        <td style={{ padding: '14px 16px' }}>
-                          <span style={{ fontSize: '0.72rem', background: 'rgba(16, 185, 129, 0.15)', color: '#34D399', padding: '2px 8px', borderRadius: '99px', fontWeight: 600 }}>
-                            Ativo
-                          </span>
+                    {managedOrgs.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                          Nenhum cliente cadastrado ainda nesta carteira. Clique em <strong>+ Adicionar Assinante</strong> para criar o primeiro workspace.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      managedOrgs.map((client) => (
+                        <tr key={client.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                          <td style={{ padding: '14px 16px' }}>
+                            <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{client.name}</div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>/{client.slug}</div>
+                          </td>
+                          <td style={{ padding: '14px 16px' }}>
+                            <span
+                              style={{
+                                fontSize: '0.75rem',
+                                padding: '2px 8px',
+                                borderRadius: '4px',
+                                fontWeight: 600,
+                                backgroundColor: 'rgba(59, 130, 246, 0.15)',
+                                color: '#2563EB',
+                              }}
+                            >
+                              {client.plan}
+                            </span>
+                          </td>
+                          <td style={{ padding: '14px 16px', color: 'var(--text-secondary)' }}>
+                            {client.whatsappPhone || 'Não conectado'}
+                          </td>
+                          <td style={{ padding: '14px 16px', color: 'var(--text-primary)', fontWeight: 600 }}>{client.totalLeads}</td>
+                          <td style={{ padding: '14px 16px', color: '#059669', fontWeight: 700 }}>
+                            R$ {((client.monthlyPriceCents || 0) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}/mês
+                          </td>
+                          <td style={{ padding: '14px 16px' }}>
+                            <span style={{ fontSize: '0.72rem', background: 'rgba(16, 185, 129, 0.15)', color: '#059669', padding: '2px 8px', borderRadius: '99px', fontWeight: 600 }}>
+                              {client.isTrial ? 'Trial 14d' : 'Ativo'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
+              </div>
+
+              {/* Identidade Visual White Label (Marca & Domínio do Parceiro) */}
+              <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '12px', border: '1px solid var(--border-subtle)', padding: '20px' }}>
+                <div style={{ marginBottom: '16px' }}>
+                  <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                    Identidade Visual White Label (Marca & Domínio)
+                  </h3>
+                  <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                    Personalize o nome da plataforma, logotipo e cor principal exibidos para você e para os seus clientes.
+                  </p>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginBottom: '14px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Nome da Marca</label>
+                    <input
+                      type="text"
+                      value={wlBrandName}
+                      onChange={(e) => setWlBrandName(e.target.value)}
+                      placeholder="Ex: Minha Agência Hub"
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#fff', color: '#0F172A', fontSize: '0.84rem' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Subtítulo</label>
+                    <input
+                      type="text"
+                      value={wlBrandSubtitle}
+                      onChange={(e) => setWlBrandSubtitle(e.target.value)}
+                      placeholder="Ex: Automação & CRM"
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#fff', color: '#0F172A', fontSize: '0.84rem' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>URL da Logo (opcional)</label>
+                    <input
+                      type="url"
+                      value={wlLogoUrl}
+                      onChange={(e) => setWlLogoUrl(e.target.value)}
+                      placeholder="https://..."
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#fff', color: '#0F172A', fontSize: '0.84rem' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Cor Principal</label>
+                    <input
+                      type="color"
+                      value={wlPrimaryColor}
+                      onChange={(e) => setWlPrimaryColor(e.target.value)}
+                      style={{ width: '100%', height: '38px', padding: '2px', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#fff', cursor: 'pointer' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Domínio Customizado (CNAME)</label>
+                    <input
+                      type="text"
+                      value={wlCustomDomain}
+                      onChange={(e) => setWlCustomDomain(e.target.value)}
+                      placeholder="app.suamarca.com.br"
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#fff', color: '#0F172A', fontSize: '0.84rem' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <button
+                    type="button"
+                    disabled={wlSaving}
+                    onClick={async () => {
+                      setWlSaving(true);
+                      setWlSavedMsg('');
+                      try {
+                        const res = await fetch('/api/partner/branding', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            orgId: currentOrg.id,
+                            brandName: wlBrandName,
+                            brandSubtitle: wlBrandSubtitle,
+                            logoUrl: wlLogoUrl,
+                            primaryColor: wlPrimaryColor,
+                            customDomain: wlCustomDomain,
+                          }),
+                        });
+                        const data = await res.json();
+                        if (res.ok && data?.branding) {
+                          setOrganizations((prev) =>
+                            prev.map((o) =>
+                              o.id === currentOrg.id || o.parentPartnerId === currentOrg.id
+                                ? { ...o, branding: data.branding, logoColor: data.branding.primaryColor }
+                                : o
+                            )
+                          );
+                          setWlSavedMsg('Identidade visual salva e aplicada!');
+                        } else {
+                          setWlSavedMsg(data?.error || 'Erro ao salvar identidade visual.');
+                        }
+                      } catch {
+                        setWlSavedMsg('Erro de rede ao salvar identidade visual.');
+                      } finally {
+                        setWlSaving(false);
+                      }
+                    }}
+                    style={{ padding: '9px 16px', borderRadius: '8px', backgroundColor: '#2563EB', color: '#fff', fontSize: '0.82rem', fontWeight: 600 }}
+                  >
+                    {wlSaving ? 'Salvando...' : 'Salvar Identidade Visual'}
+                  </button>
+                  {wlSavedMsg && <span style={{ fontSize: '0.8rem', color: '#059669', fontWeight: 600 }}>{wlSavedMsg}</span>}
+                </div>
               </div>
             </div>
           )}

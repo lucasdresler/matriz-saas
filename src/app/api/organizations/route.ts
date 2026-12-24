@@ -126,27 +126,51 @@ export async function GET(request: NextRequest) {
 
     await ensureAgendaTables();
     const isSuperAdmin = dbUser.role === 'super_admin';
+    const isAgencyAdmin = dbUser.role === 'agency_admin';
     const organizationsRes = isSuperAdmin
       ? await query(
           `SELECT o.id, o.name, o.slug, o.category, o.plan, o.whatsapp_phone,
                   o.whatsapp_status, o.ai_active, o.created_at, o.enabled_modules,
+                  o.parent_partner_id, o.monthly_price_cents,
+                  pb.brand_name, pb.brand_subtitle, pb.logo_url, pb.primary_color, pb.custom_domain,
                   COUNT(DISTINCT l.id)::int AS total_leads,
                   BOOL_OR(l.service_interest LIKE 'Trial 14 dias - %') AS is_trial
            FROM public.organizations o
+           LEFT JOIN public.partner_branding pb ON pb.organization_id = COALESCE(o.parent_partner_id, o.id)
            LEFT JOIN public.leads l ON l.organization_id = o.id
-           GROUP BY o.id
+           GROUP BY o.id, pb.organization_id
            ORDER BY CASE WHEN o.slug = 'alllogic' THEN 0 ELSE 1 END, o.name;`
+        )
+      : isAgencyAdmin
+      ? await query(
+          `SELECT o.id, o.name, o.slug, o.category, o.plan, o.whatsapp_phone,
+                  o.whatsapp_status, o.ai_active, o.created_at, o.enabled_modules,
+                  o.parent_partner_id, o.monthly_price_cents,
+                  pb.brand_name, pb.brand_subtitle, pb.logo_url, pb.primary_color, pb.custom_domain,
+                  COUNT(DISTINCT l.id)::int AS total_leads,
+                  BOOL_OR(l.service_interest LIKE 'Trial 14 dias - %') AS is_trial
+           FROM public.organizations o
+           LEFT JOIN public.partner_branding pb ON pb.organization_id = COALESCE(o.parent_partner_id, o.id)
+           LEFT JOIN public.leads l ON l.organization_id = o.id
+           WHERE o.id IN (SELECT organization_id FROM public.organization_members WHERE user_id = $1)
+              OR o.parent_partner_id IN (SELECT organization_id FROM public.organization_members WHERE user_id = $1)
+           GROUP BY o.id, pb.organization_id
+           ORDER BY CASE WHEN o.parent_partner_id IS NULL THEN 0 ELSE 1 END, o.name;`,
+          [user.userId]
         )
       : await query(
           `SELECT o.id, o.name, o.slug, o.category, o.plan, o.whatsapp_phone,
                   o.whatsapp_status, o.ai_active, o.created_at, o.enabled_modules,
+                  o.parent_partner_id, o.monthly_price_cents,
+                  pb.brand_name, pb.brand_subtitle, pb.logo_url, pb.primary_color, pb.custom_domain,
                   COUNT(DISTINCT l.id)::int AS total_leads,
                   BOOL_OR(l.service_interest LIKE 'Trial 14 dias - %') AS is_trial
            FROM public.organization_members om
            JOIN public.organizations o ON o.id = om.organization_id
+           LEFT JOIN public.partner_branding pb ON pb.organization_id = COALESCE(o.parent_partner_id, o.id)
            LEFT JOIN public.leads l ON l.organization_id = o.id
            WHERE om.user_id = $1
-           GROUP BY o.id
+           GROUP BY o.id, pb.organization_id
            ORDER BY o.name;`,
           [user.userId]
         );
@@ -167,13 +191,22 @@ export async function GET(request: NextRequest) {
         slug: row.slug as string,
         category: row.category || '',
         plan: row.plan || 'Starter',
-        logoColor: row.slug === 'alllogic' ? '#1F6FFF' : '#F59E0B',
+        logoColor: row.primary_color || (row.slug === 'alllogic' ? '#1F6FFF' : '#F59E0B'),
         whatsappPhone: row.whatsapp_phone || '',
         whatsappStatus: row.whatsapp_status || 'disconnected',
         aiActive: Boolean(row.ai_active),
         totalLeads: Number(row.total_leads || 0),
         createdAt: row.created_at,
         enabledModules: row.enabled_modules || null,
+        parentPartnerId: row.parent_partner_id || null,
+        monthlyPriceCents: Number(row.monthly_price_cents || 0),
+        branding: {
+          brandName: row.brand_name || 'Agillex',
+          brandSubtitle: row.brand_subtitle || 'Ecossistema',
+          logoUrl: row.logo_url || '',
+          primaryColor: row.primary_color || '#1F6FFF',
+          customDomain: row.custom_domain || '',
+        },
         isTrial,
         trialEndsAt,
         modules: getModules(row.category, row.slug, row.plan, row.enabled_modules),
@@ -184,5 +217,92 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('[Organizations API] Falha ao carregar workspaces:', error);
     return NextResponse.json({ error: 'Não foi possível carregar as empresas.' }, { status: 500 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const user = token ? await verifySessionToken(token) : null;
+  if (!user?.userId || !user.role) {
+    return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+  }
+
+  try {
+    const userRes = await query(
+      `SELECT id, role FROM auth.users WHERE id = $1 LIMIT 1;`,
+      [user.userId]
+    );
+    const role = userRes.rows[0]?.role;
+    if (role !== 'super_admin' && role !== 'agency_admin') {
+      return NextResponse.json(
+        { error: 'Apenas administradores ou parceiros White Label podem criar sub-clientes.' },
+        { status: 403 }
+      );
+    }
+
+    const body = await request.json();
+    const name = String(body.name || '').trim();
+    const plan = String(body.plan || 'Pro').trim() || 'Pro';
+    const category = String(body.category || 'Combo').trim() || 'Combo';
+    const monthlyPrice = Number(body.monthlyPrice || 0);
+    const monthlyPriceCents = Number.isFinite(monthlyPrice) && monthlyPrice >= 0 ? Math.round(monthlyPrice * 100) : 0;
+    if (!name) {
+      return NextResponse.json({ error: 'Nome da empresa é obrigatório.' }, { status: 400 });
+    }
+
+    const baseSlug = name
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'cliente';
+    const slug = `${baseSlug}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    let parentPartnerId: string | null = null;
+    if (role === 'agency_admin') {
+      const parentRes = await query(
+        `SELECT organization_id FROM public.organization_members WHERE user_id = $1 ORDER BY created_at ASC LIMIT 1;`,
+        [user.userId]
+      );
+      parentPartnerId = parentRes.rows[0]?.organization_id || null;
+      if (!parentPartnerId) {
+        return NextResponse.json({ error: 'Workspace principal do parceiro não encontrado.' }, { status: 403 });
+      }
+    } else if (body.parentPartnerId) {
+      parentPartnerId = String(body.parentPartnerId);
+    }
+
+    const insertRes = await query(
+      `INSERT INTO public.organizations (
+         name, slug, category, plan, whatsapp_phone, whatsapp_status, ai_active,
+         enabled_modules, parent_partner_id, monthly_price_cents
+       ) VALUES ($1, $2, $3, $4, '', 'disconnected', true, $5::jsonb, $6::uuid, $7)
+       RETURNING id, name, slug, category, plan, created_at, parent_partner_id, monthly_price_cents;`,
+      [name, slug, category, plan, JSON.stringify(['combo']), parentPartnerId, monthlyPriceCents]
+    );
+
+    const row = insertRes.rows[0];
+    return NextResponse.json({
+      success: true,
+      organization: {
+        id: row.id,
+        name: row.name,
+        slug: row.slug,
+        category: row.category,
+        plan: row.plan,
+        logoColor: '#1F6FFF',
+        whatsappPhone: '',
+        whatsappStatus: 'disconnected',
+        aiActive: true,
+        totalLeads: 0,
+        createdAt: row.created_at,
+        parentPartnerId: row.parent_partner_id || null,
+        monthlyPriceCents: Number(row.monthly_price_cents || 0),
+        modules: getModules(row.category, row.slug, row.plan, ['combo']),
+      },
+    });
+  } catch (error) {
+    console.error('[Organizations POST] Erro ao criar sub-cliente:', error);
+    return NextResponse.json({ error: 'Erro interno ao criar sub-cliente.' }, { status: 500 });
   }
 }

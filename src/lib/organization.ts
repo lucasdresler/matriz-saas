@@ -109,6 +109,28 @@ async function resolveForSuperAdmin(
     `SELECT role FROM auth.users WHERE id = $1 LIMIT 1;`,
     [userId]
   );
+  if (userRes.rows[0]?.role === 'agency_admin' && explicitOrgId) {
+    const subOrgRes = await query(
+      `SELECT o.id, o.slug
+       FROM public.organizations o
+       JOIN public.organization_members om ON om.organization_id = o.parent_partner_id
+       WHERE om.user_id = $1
+         AND (o.id::text = $2 OR o.slug = $2)
+       LIMIT 1;`,
+      [userId, explicitOrgId]
+    );
+    const subOrg = subOrgRes.rows[0];
+    if (subOrg) {
+      return {
+        organizationId: subOrg.id,
+        organizationSlug: subOrg.slug,
+        userId,
+        userRole: 'agency_admin',
+      };
+    }
+    return null;
+  }
+
   if (userRes.rows[0]?.role !== 'super_admin') {
     return null;
   }
