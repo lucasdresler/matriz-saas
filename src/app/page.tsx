@@ -1626,18 +1626,35 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
           )}
         </div>
 
-        {/* Links de Navegação Modular */}
-        <nav style={{ padding: '16px 12px', flex: 1, display: 'flex', flexDirection: 'column', gap: '8px', overflowY: 'auto' }}>
-          {/* MÓDULO 1: AGILLEX AGENDA (Quando Contratado) */}
-          {currentOrg.modules?.agenda && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 8px', marginBottom: '2px' }}>
-                <span style={{ fontSize: '0.66rem', textTransform: 'uppercase', color: '#38BDF8', fontWeight: 700, letterSpacing: '0.05em' }}>
-                  Agillex Agenda
-                </span>
-                <span style={{ fontSize: '0.6rem', color: '#38BDF8', fontWeight: 600 }}>ATIVO</span>
-              </div>
+        {/* Links de Navegação Modular (Layout limpo e direto) */}
+        <nav style={{ padding: '14px 12px', flex: 1, display: 'flex', flexDirection: 'column', gap: '14px', overflowY: 'auto' }}>
+          {/* GRUPO 1: OPERAÇÃO DIÁRIA */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+            <div style={{ fontSize: '0.66rem', textTransform: 'uppercase', color: '#94A3B8', fontWeight: 700, padding: '0 10px 4px', letterSpacing: '0.06em' }}>
+              Operação
+            </div>
 
+            {currentOrg.modules?.crm && (
+              <button
+                onClick={() => handleTabChange('overview')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: '9px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: activeTab === 'overview' ? 'rgba(31, 111, 255, 0.16)' : 'transparent',
+                  color: activeTab === 'overview' ? '#60A5FA' : 'var(--text-secondary)',
+                  fontWeight: activeTab === 'overview' ? 600 : 400,
+                  border: activeTab === 'overview' ? '1px solid rgba(31, 111, 255, 0.35)' : '1px solid transparent',
+                }}
+              >
+                <LayoutDashboard size={17} />
+                <span style={{ fontSize: '0.86rem' }}>Visão Geral</span>
+              </button>
+            )}
+
+            {currentOrg.modules?.agenda && (
               <button
                 onClick={() => handleTabChange('agenda')}
                 style={{
@@ -1646,33 +1663,23 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   justifyContent: 'space-between',
                   padding: '9px 12px',
                   borderRadius: '8px',
-                  backgroundColor: activeTab === 'agenda' ? 'rgba(59, 130, 246, 0.15)' : 'transparent',
+                  backgroundColor: activeTab === 'agenda' ? 'rgba(59, 130, 246, 0.16)' : 'transparent',
                   color: activeTab === 'agenda' ? '#60A5FA' : 'var(--text-secondary)',
                   fontWeight: activeTab === 'agenda' ? 600 : 400,
-                  border: activeTab === 'agenda' ? '1px solid rgba(59, 130, 246, 0.3)' : '1px solid transparent',
+                  border: activeTab === 'agenda' ? '1px solid rgba(59, 130, 246, 0.35)' : '1px solid transparent',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Calendar size={18} />
-                  <span style={{ fontSize: '0.86rem' }}>Agendamentos & Catálogo</span>
+                  <Calendar size={17} />
+                  <span style={{ fontSize: '0.86rem' }}>Agenda</span>
                 </div>
-                <span style={{ fontSize: '0.72rem', background: 'rgba(59, 130, 246, 0.2)', color: '#60A5FA', padding: '1px 6px', borderRadius: '99px', fontWeight: 600 }}>
+                <span style={{ fontSize: '0.72rem', background: 'rgba(59, 130, 246, 0.2)', color: '#93C5FD', padding: '1px 6px', borderRadius: '99px', fontWeight: 600 }}>
                   {orgAppointments.length}
                 </span>
               </button>
-            </div>
-          )}
+            )}
 
-          {/* MÓDULO 2: AGILLEX ATENDE (Quando Contratado) */}
-          {currentOrg.modules?.atendimento && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 8px', marginBottom: '2px' }}>
-                <span style={{ fontSize: '0.66rem', textTransform: 'uppercase', color: '#34D399', fontWeight: 700, letterSpacing: '0.05em' }}>
-                  Agillex Atende
-                </span>
-                <span style={{ fontSize: '0.6rem', color: '#10B981', fontWeight: 600 }}>IA ONLINE</span>
-              </div>
-
+            {currentOrg.modules?.atendimento && (
               <button
                 onClick={() => handleTabChange('livechat')}
                 style={{
@@ -1681,18 +1688,112 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   justifyContent: 'space-between',
                   padding: '9px 12px',
                   borderRadius: '8px',
-                  backgroundColor: activeTab === 'livechat' ? 'rgba(31, 111, 255, 0.15)' : 'transparent',
+                  backgroundColor: activeTab === 'livechat' ? 'rgba(31, 111, 255, 0.16)' : 'transparent',
                   color: activeTab === 'livechat' ? '#60A5FA' : 'var(--text-secondary)',
                   fontWeight: activeTab === 'livechat' ? 600 : 400,
                   border: activeTab === 'livechat' ? '1px solid rgba(31, 111, 255, 0.35)' : '1px solid transparent',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <MessageSquare size={18} />
-                  <span style={{ fontSize: '0.86rem' }}>Live Chat WhatsApp</span>
+                  <MessageSquare size={17} />
+                  <span style={{ fontSize: '0.86rem' }}>Atendimento</span>
                 </div>
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#10B981', boxShadow: '0 0 8px #10B981' }} />
+                <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: '#10B981' }} />
               </button>
+            )}
+
+            {currentOrg.modules?.crm && (
+              <button
+                onClick={() => handleTabChange('kanban')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '9px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: activeTab === 'kanban' ? 'rgba(31, 111, 255, 0.16)' : 'transparent',
+                  color: activeTab === 'kanban' ? '#60A5FA' : 'var(--text-secondary)',
+                  fontWeight: activeTab === 'kanban' ? 600 : 400,
+                  border: activeTab === 'kanban' ? '1px solid rgba(31, 111, 255, 0.35)' : '1px solid transparent',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <Kanban size={17} />
+                  <span style={{ fontSize: '0.86rem' }}>Funil CRM</span>
+                </div>
+                <span style={{ fontSize: '0.72rem', background: 'rgba(31, 111, 255, 0.2)', color: '#93C5FD', padding: '1px 6px', borderRadius: '99px', fontWeight: 600 }}>
+                  {orgLeads.length}
+                </span>
+              </button>
+            )}
+
+            {currentOrg.modules?.cobranca && (
+              <button
+                onClick={() => handleTabChange('cobranca')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: '9px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: activeTab === 'cobranca' ? 'rgba(16, 185, 129, 0.16)' : 'transparent',
+                  color: activeTab === 'cobranca' ? '#34D399' : 'var(--text-secondary)',
+                  fontWeight: activeTab === 'cobranca' ? 600 : 400,
+                  border: activeTab === 'cobranca' ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid transparent',
+                }}
+              >
+                <Receipt size={17} />
+                <span style={{ fontSize: '0.86rem' }}>Cobrança</span>
+              </button>
+            )}
+
+            {currentOrg.modules?.reputacao && (
+              <button
+                onClick={() => handleTabChange('reputacao')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: '9px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: activeTab === 'reputacao' ? 'rgba(245, 158, 11, 0.16)' : 'transparent',
+                  color: activeTab === 'reputacao' ? '#FBBF24' : 'var(--text-secondary)',
+                  fontWeight: activeTab === 'reputacao' ? 600 : 400,
+                  border: activeTab === 'reputacao' ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid transparent',
+                }}
+              >
+                <Star size={17} />
+                <span style={{ fontSize: '0.86rem' }}>Reputação</span>
+              </button>
+            )}
+
+            {currentOrg.modules?.ged && (
+              <button
+                onClick={() => handleTabChange('ged')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: '9px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: activeTab === 'ged' ? 'rgba(56, 189, 248, 0.16)' : 'transparent',
+                  color: activeTab === 'ged' ? '#38BDF8' : 'var(--text-secondary)',
+                  fontWeight: activeTab === 'ged' ? 600 : 400,
+                  border: activeTab === 'ged' ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid transparent',
+                }}
+              >
+                <FolderOpen size={17} />
+                <span style={{ fontSize: '0.86rem' }}>Documentos</span>
+              </button>
+            )}
+          </div>
+
+          {/* GRUPO 2: AUTOMAÇÃO & CANAL */}
+          {currentOrg.modules?.atendimento && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <div style={{ fontSize: '0.66rem', textTransform: 'uppercase', color: '#94A3B8', fontWeight: 700, padding: '0 10px 4px', letterSpacing: '0.06em' }}>
+                Automação & Canal
+              </div>
 
               <button
                 onClick={() => handleTabChange('ai_brain')}
@@ -1702,13 +1803,13 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   gap: '10px',
                   padding: '9px 12px',
                   borderRadius: '8px',
-                  backgroundColor: activeTab === 'ai_brain' ? 'rgba(31, 111, 255, 0.15)' : 'transparent',
+                  backgroundColor: activeTab === 'ai_brain' ? 'rgba(31, 111, 255, 0.16)' : 'transparent',
                   color: activeTab === 'ai_brain' ? '#60A5FA' : 'var(--text-secondary)',
                   fontWeight: activeTab === 'ai_brain' ? 600 : 400,
                   border: activeTab === 'ai_brain' ? '1px solid rgba(31, 111, 255, 0.35)' : '1px solid transparent',
                 }}
               >
-                <Bot size={18} />
+                <Bot size={17} />
                 <span style={{ fontSize: '0.86rem' }}>Cérebro IA & RAG</span>
               </button>
 
@@ -1717,184 +1818,23 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
+                  gap: '10px',
                   padding: '9px 12px',
                   borderRadius: '8px',
-                  backgroundColor: activeTab === 'whatsapp' ? 'rgba(31, 111, 255, 0.15)' : 'transparent',
+                  backgroundColor: activeTab === 'whatsapp' ? 'rgba(31, 111, 255, 0.16)' : 'transparent',
                   color: activeTab === 'whatsapp' ? '#60A5FA' : 'var(--text-secondary)',
                   fontWeight: activeTab === 'whatsapp' ? 600 : 400,
                   border: activeTab === 'whatsapp' ? '1px solid rgba(31, 111, 255, 0.35)' : '1px solid transparent',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <QrCode size={18} />
-                  <span style={{ fontSize: '0.86rem' }}>WhatsApp (Instância)</span>
-                </div>
-                <span style={{ fontSize: '0.62rem', color: '#10B981', fontWeight: 600, background: 'rgba(16, 185, 129, 0.1)', padding: '1px 5px', borderRadius: '4px' }}>CONECTADO</span>
+                <QrCode size={17} />
+                <span style={{ fontSize: '0.86rem' }}>WhatsApp</span>
               </button>
             </div>
           )}
 
-          {/* MÓDULO 3: AGILLEX CRM (Quando Contratado) */}
-          {currentOrg.modules?.crm && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 8px', marginBottom: '2px' }}>
-                <span style={{ fontSize: '0.66rem', textTransform: 'uppercase', color: '#C9A227', fontWeight: 700, letterSpacing: '0.05em' }}>
-                  Agillex CRM
-                </span>
-                <span style={{ fontSize: '0.6rem', color: '#C9A227', fontWeight: 600 }}>ATIVO</span>
-              </div>
-
-              <button
-                onClick={() => handleTabChange('overview')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  padding: '9px 12px',
-                  borderRadius: '8px',
-                  backgroundColor: activeTab === 'overview' ? 'rgba(31, 111, 255, 0.15)' : 'transparent',
-                  color: activeTab === 'overview' ? '#60A5FA' : 'var(--text-secondary)',
-                  fontWeight: activeTab === 'overview' ? 600 : 400,
-                  border: activeTab === 'overview' ? '1px solid rgba(31, 111, 255, 0.35)' : '1px solid transparent',
-                }}
-              >
-                <LayoutDashboard size={18} />
-                <span style={{ fontSize: '0.86rem' }}>Visão Geral</span>
-              </button>
-
-              <button
-                onClick={() => handleTabChange('kanban')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '9px 12px',
-                  borderRadius: '8px',
-                  backgroundColor: activeTab === 'kanban' ? 'rgba(31, 111, 255, 0.15)' : 'transparent',
-                  color: activeTab === 'kanban' ? '#60A5FA' : 'var(--text-secondary)',
-                  fontWeight: activeTab === 'kanban' ? 600 : 400,
-                  border: activeTab === 'kanban' ? '1px solid rgba(31, 111, 255, 0.35)' : '1px solid transparent',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Kanban size={18} />
-                  <span style={{ fontSize: '0.86rem' }}>Funil CRM Kanban</span>
-                </div>
-                <span style={{ fontSize: '0.72rem', background: 'rgba(31, 111, 255, 0.25)', color: '#93C5FD', padding: '1px 6px', borderRadius: '99px', fontWeight: 600 }}>
-                  {orgLeads.length}
-                </span>
-              </button>
-            </div>
-          )}
-
-          {/* MÓDULO 4: AGILLEX COBRANÇA */}
-          {currentOrg.modules?.cobranca && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 8px', marginBottom: '2px' }}>
-                <span style={{ fontSize: '0.66rem', textTransform: 'uppercase', color: '#10B981', fontWeight: 700, letterSpacing: '0.05em' }}>
-                  Agillex Cobrança
-                </span>
-                <span style={{ fontSize: '0.6rem', color: '#10B981', fontWeight: 600, background: 'rgba(16, 185, 129, 0.1)', padding: '1px 5px', borderRadius: '4px' }}>PIX ASAAS</span>
-              </div>
-
-              <button
-                onClick={() => handleTabChange('cobranca')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '9px 12px',
-                  borderRadius: '8px',
-                  backgroundColor: activeTab === 'cobranca' ? 'rgba(16, 185, 129, 0.15)' : 'transparent',
-                  color: activeTab === 'cobranca' ? '#34D399' : 'var(--text-secondary)',
-                  fontWeight: activeTab === 'cobranca' ? 600 : 400,
-                  border: activeTab === 'cobranca' ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid transparent',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Receipt size={18} />
-                  <span style={{ fontSize: '0.86rem' }}>Régua Inteligente & Pix</span>
-                </div>
-                <span style={{ fontSize: '0.65rem', background: '#059669', color: '#fff', padding: '1px 6px', borderRadius: '99px', fontWeight: 700 }}>
-                  R$ 1,99
-                </span>
-              </button>
-            </div>
-          )}
-
-          {/* MÓDULO 5: AGILLEX REPUTAÇÃO */}
-          {currentOrg.modules?.reputacao && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 8px', marginBottom: '2px' }}>
-                <span style={{ fontSize: '0.66rem', textTransform: 'uppercase', color: '#F59E0B', fontWeight: 700, letterSpacing: '0.05em' }}>
-                  Agillex Reputação
-                </span>
-                <span style={{ fontSize: '0.6rem', color: '#FBBF24', fontWeight: 600, background: 'rgba(245, 158, 11, 0.1)', padding: '1px 5px', borderRadius: '4px' }}>GOOGLE 5★</span>
-              </div>
-
-              <button
-                onClick={() => handleTabChange('reputacao')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '9px 12px',
-                  borderRadius: '8px',
-                  backgroundColor: activeTab === 'reputacao' ? 'rgba(245, 158, 11, 0.15)' : 'transparent',
-                  color: activeTab === 'reputacao' ? '#FBBF24' : 'var(--text-secondary)',
-                  fontWeight: activeTab === 'reputacao' ? 600 : 400,
-                  border: activeTab === 'reputacao' ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid transparent',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Star size={18} />
-                  <span style={{ fontSize: '0.86rem' }}>Acelerador Google 5★</span>
-                </div>
-                <span style={{ fontSize: '0.65rem', background: '#D97706', color: '#fff', padding: '1px 6px', borderRadius: '99px', fontWeight: 700 }}>
-                  SEO IA
-                </span>
-              </button>
-            </div>
-          )}
-
-          {/* MÓDULO 6: AGILLEX GED (DOCUMENTOS COM IA) */}
-          {currentOrg.modules?.ged && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 8px', marginBottom: '2px' }}>
-                <span style={{ fontSize: '0.66rem', textTransform: 'uppercase', color: '#38BDF8', fontWeight: 700, letterSpacing: '0.05em' }}>
-                  Agillex GED
-                </span>
-                <span style={{ fontSize: '0.6rem', color: '#38BDF8', fontWeight: 600, background: 'rgba(56, 189, 248, 0.1)', padding: '1px 5px', borderRadius: '4px' }}>OCR + IA</span>
-              </div>
-
-              <button
-                onClick={() => handleTabChange('ged')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '9px 12px',
-                  borderRadius: '8px',
-                  backgroundColor: activeTab === 'ged' ? 'rgba(56, 189, 248, 0.15)' : 'transparent',
-                  color: activeTab === 'ged' ? '#38BDF8' : 'var(--text-secondary)',
-                  fontWeight: activeTab === 'ged' ? 600 : 400,
-                  border: activeTab === 'ged' ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid transparent',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <FolderOpen size={18} />
-                  <span style={{ fontSize: '0.86rem' }}>Gestão de Documentos</span>
-                </div>
-                <span style={{ fontSize: '0.65rem', background: '#0284C7', color: '#fff', padding: '1px 6px', borderRadius: '99px', fontWeight: 700 }}>
-                  NUVEM
-                </span>
-              </button>
-            </div>
-          )}
-
-          {/* BOTÃO PARA EXPERIMENTAR E ATIVAR MAIS MÓDULOS NO TESTE */}
-          <div style={{ marginTop: '12px', padding: '0 4px' }}>
+          {/* GRUPO 3: CONTA & PLANO */}
+          <div style={{ marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <button
               onClick={() => {
                 setMobileSidebarOpen(false);
@@ -1904,29 +1844,19 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 width: '100%',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center',
                 gap: '8px',
-                padding: '9px 12px',
+                padding: '8px 12px',
                 borderRadius: '8px',
-                backgroundColor: 'rgba(0, 245, 212, 0.08)',
-                border: '1px dashed rgba(0, 245, 212, 0.35)',
-                color: '#00F5D4',
+                backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                border: '1px solid var(--border-subtle)',
+                color: '#CBD5E1',
                 fontSize: '0.8rem',
-                fontWeight: 600,
+                fontWeight: 500,
                 cursor: 'pointer',
-                transition: 'all 0.2s',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = 'rgba(0, 245, 212, 0.16)';
-                e.currentTarget.style.borderColor = 'rgba(0, 245, 212, 0.6)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = 'rgba(0, 245, 212, 0.08)';
-                e.currentTarget.style.borderColor = 'rgba(0, 245, 212, 0.35)';
               }}
             >
-              <Sparkles size={15} />
-              <span>Experimentar Mais Módulos</span>
+              <Sparkles size={15} color="#00F5D4" />
+              <span>Experimentar Módulos</span>
             </button>
 
             {currentOrg.slug !== 'alllogic' && (
@@ -1938,7 +1868,6 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '8px',
-                  marginTop: '8px',
                   padding: '9px 12px',
                   borderRadius: '8px',
                   background: currentOrg.isTrial
@@ -1950,21 +1879,14 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   fontWeight: 700,
                   textDecoration: 'none',
                   cursor: 'pointer',
-                  boxShadow: currentOrg.isTrial ? '0 4px 12px rgba(16, 185, 129, 0.25)' : 'none',
                 }}
               >
                 <CreditCard size={15} />
                 <span>{currentOrg.isTrial ? 'Assinar Plano' : 'Adicionar Módulos'}</span>
               </a>
             )}
-          </div>
 
-          {/* ADMIN MASTER (Exclusivo do Fundador/Dono na AllLogic Online & Agillex) */}
-          {currentUser?.role === 'super_admin' && currentOrg.slug === 'alllogic' && (
-            <div style={{ marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
-              <div style={{ fontSize: '0.66rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, padding: '0 8px', marginBottom: '4px', letterSpacing: '0.05em' }}>
-                Gestão Master
-              </div>
+            {currentUser?.role === 'super_admin' && currentOrg.slug === 'alllogic' && (
               <button
                 onClick={() => handleTabChange('saas')}
                 style={{
@@ -1974,22 +1896,22 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   justifyContent: 'space-between',
                   padding: '9px 12px',
                   borderRadius: '8px',
-                  backgroundColor: activeTab === 'saas' ? 'rgba(139, 92, 246, 0.15)' : 'transparent',
+                  backgroundColor: activeTab === 'saas' ? 'rgba(139, 92, 246, 0.16)' : 'transparent',
                   color: activeTab === 'saas' ? '#A78BFA' : 'var(--text-secondary)',
                   fontWeight: activeTab === 'saas' ? 600 : 400,
                   border: activeTab === 'saas' ? '1px solid rgba(139, 92, 246, 0.3)' : '1px solid transparent',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Building2 size={18} />
-                  <span style={{ fontSize: '0.86rem' }}>Painel SaaS & MRR</span>
+                  <Building2 size={17} />
+                  <span style={{ fontSize: '0.84rem' }}>Painel SaaS & MRR</span>
                 </div>
-                <span style={{ fontSize: '0.65rem', background: '#8B5CF6', color: '#fff', padding: '1px 5px', borderRadius: '4px', fontWeight: 700 }}>
+                <span style={{ fontSize: '0.62rem', background: '#8B5CF6', color: '#fff', padding: '1px 5px', borderRadius: '4px', fontWeight: 700 }}>
                   ADMIN
                 </span>
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </nav>
 
         {/* Rodapé da Sidebar com Status do Usuário */}
@@ -5235,6 +5157,75 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
           )}
         </div>
       </main>
+
+      {/* BARRA INFERIOR DE NAVEGAÇÃO RÁPIDA NO MOBILE */}
+      <nav className="mobile-bottom-nav" aria-label="Navegação rápida mobile">
+        {currentOrg.modules?.agenda && (
+          <button
+            type="button"
+            onClick={() => handleTabChange('agenda')}
+            className={`mobile-bottom-nav-btn ${activeTab === 'agenda' ? 'active' : ''}`}
+          >
+            <Calendar size={18} />
+            <span>Agenda</span>
+          </button>
+        )}
+        {currentOrg.modules?.atendimento && (
+          <button
+            type="button"
+            onClick={() => handleTabChange('livechat')}
+            className={`mobile-bottom-nav-btn ${activeTab === 'livechat' ? 'active' : ''}`}
+          >
+            <MessageSquare size={18} />
+            <span>Chat</span>
+          </button>
+        )}
+        {currentOrg.modules?.crm ? (
+          <button
+            type="button"
+            onClick={() => handleTabChange('kanban')}
+            className={`mobile-bottom-nav-btn ${activeTab === 'kanban' ? 'active' : ''}`}
+          >
+            <Kanban size={18} />
+            <span>CRM</span>
+          </button>
+        ) : currentOrg.modules?.cobranca ? (
+          <button
+            type="button"
+            onClick={() => handleTabChange('cobranca')}
+            className={`mobile-bottom-nav-btn ${activeTab === 'cobranca' ? 'active' : ''}`}
+          >
+            <Receipt size={18} />
+            <span>Cobrança</span>
+          </button>
+        ) : currentOrg.modules?.reputacao ? (
+          <button
+            type="button"
+            onClick={() => handleTabChange('reputacao')}
+            className={`mobile-bottom-nav-btn ${activeTab === 'reputacao' ? 'active' : ''}`}
+          >
+            <Star size={18} />
+            <span>Reputação</span>
+          </button>
+        ) : currentOrg.modules?.ged ? (
+          <button
+            type="button"
+            onClick={() => handleTabChange('ged')}
+            className={`mobile-bottom-nav-btn ${activeTab === 'ged' ? 'active' : ''}`}
+          >
+            <FolderOpen size={18} />
+            <span>Docs</span>
+          </button>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => setMobileSidebarOpen(true)}
+          className="mobile-bottom-nav-btn"
+        >
+          <Menu size={18} />
+          <span>Menu</span>
+        </button>
+      </nav>
 
       {/* MODAL ADICIONAR NOVO LEAD */}
       {newLeadModalOpen && (

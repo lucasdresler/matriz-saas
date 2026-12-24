@@ -352,6 +352,10 @@ body:not(.agillex-theme) { --login-bg: #0B132B; }
   display: none;
 }
 
+.mobile-bottom-nav {
+  display: none;
+}
+
 .main-wrapper {
   flex: 1;
   display: flex;
@@ -584,7 +588,45 @@ body:not(.agillex-theme) { --login-bg: #0B132B; }
   }
 
   .content-scroll {
-    padding: 14px !important;
+    padding: 14px 14px 78px !important;
+  }
+
+  .mobile-bottom-nav {
+    display: flex !important;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 60px;
+    background-color: #0F172A;
+    border-top: 1px solid #1E293B;
+    z-index: 950;
+    align-items: center;
+    justify-content: space-around;
+    padding: 0 6px;
+    box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.45);
+  }
+
+  .mobile-bottom-nav-btn {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    height: 100%;
+    background: none;
+    border: none;
+    color: #94A3B8;
+    font-size: 0.68rem;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 4px 2px;
+  }
+
+  .mobile-bottom-nav-btn.active {
+    color: #38BDF8;
+    font-weight: 700;
   }
 
   .hero-banner {
@@ -617,7 +659,7 @@ body:not(.agillex-theme) { --login-bg: #0B132B; }
   .livechat-grid {
     display: flex !important;
     flex-direction: column !important;
-    height: calc(100vh - 90px) !important;
+    height: calc(100vh - 128px) !important;
   }
 
   .livechat-chat-active .livechat-sidebar {
