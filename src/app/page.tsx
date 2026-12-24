@@ -3611,6 +3611,8 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '16px',
                 }}
               >
                 <div>

@@ -659,7 +659,7 @@ body:not(.agillex-theme) { --login-bg: #0B132B; }
   .livechat-grid {
     display: flex !important;
     flex-direction: column !important;
-    height: calc(100vh - 128px) !important;
+    height: calc(100vh - 180px) !important;
   }
 
   .livechat-chat-active .livechat-sidebar {
