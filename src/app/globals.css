@@ -335,6 +335,8 @@ body:not(.agillex-theme) { --login-bg: #0B132B; }
 .app-sidebar * {
   --border-subtle: #334155;
   --border-hover: #475569;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
 }
 
 .app-sidebar button,
