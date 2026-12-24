@@ -249,9 +249,27 @@ export async function GET(req: NextRequest) {
       };
     }
 
+    let effectivePrompt = config.system_prompt;
+    if (apiKey) {
+      const docsRes = await query(
+        `SELECT title, content_text
+         FROM public.knowledge_docs
+         WHERE organization_id = $1::uuid AND status = 'indexed' AND content_text IS NOT NULL AND content_text <> ''
+         ORDER BY created_at DESC
+         LIMIT 10;`,
+        [orgId]
+      );
+      if (docsRes.rows.length > 0) {
+        const ragBlock = docsRes.rows
+          .map((d: any) => `#### Documento: ${d.title}\n${String(d.content_text).slice(0, 3000)}`)
+          .join('\n\n');
+        effectivePrompt = `${config.system_prompt}\n\n### Base de Conhecimento (RAG) da Empresa:\n${ragBlock}`;
+      }
+    }
+
     return NextResponse.json({
       success: true,
-      system_prompt: config.system_prompt,
+      system_prompt: effectivePrompt,
       tone_of_voice: config.tone_of_voice,
       followup_delay_minutes: config.followup_delay_minutes,
       config,

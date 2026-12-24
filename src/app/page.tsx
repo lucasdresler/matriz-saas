@@ -138,14 +138,17 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
   // Navegação Principal (Inicia direto no Funil CRM para o trabalho diário)
   const [activeTab, setActiveTab] = useState<DashboardTab>('kanban');
 
-  // Estados do Agillex GED (Documentos com OCR e IA)
-  const [gedDocuments] = useState<GedDocument[]>(initialGedDocuments);
+  // Estados do Agillex GED (Documentos reais em PostgreSQL)
+  const [gedDocuments, setGedDocuments] = useState<GedDocument[]>([]);
+  const [gedUploading, setGedUploading] = useState(false);
+  const [gedCategoryUpload, setGedCategoryUpload] = useState<'contrato' | 'certidao' | 'nota_fiscal' | 'laudo' | 'outro'>('contrato');
+  const [gedExpiresUpload, setGedExpiresUpload] = useState('');
   const [gedSearch, setGedSearch] = useState('');
   const [gedCategoryFilter, setGedCategoryFilter] = useState<'todos' | 'contrato' | 'certidao' | 'nota_fiscal' | 'laudo'>('todos');
 
   // Estados do Agillex Cobrança (Régua Inteligente Asaas Pix)
-  const [cobrancaRules, setCobrancaRules] = useState<CobrancaRule[]>(initialCobrancaRules);
-  const [cobrancaLogs, setCobrancaLogs] = useState<CobrancaNotificationLog[]>(initialCobrancaLogs);
+  const [cobrancaRules, setCobrancaRules] = useState<CobrancaRule[]>([]);
+  const [cobrancaLogs, setCobrancaLogs] = useState<CobrancaNotificationLog[]>([]);
   const [simName, setSimName] = useState('');
   const [simPhone, setSimPhone] = useState('');
   const [simValue, setSimValue] = useState('');
@@ -155,8 +158,14 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
   const [simResult, setSimResult] = useState<{ success: boolean; text?: string } | null>(null);
 
   // Estados do Agillex Reputação (Acelerador Google 5★)
-  const [reputacaoConfig] = useState<ReputacaoConfig>(initialReputacaoConfig);
-  const [reputacaoFeedbacks, setReputacaoFeedbacks] = useState<ReputacaoFeedback[]>(initialReputacaoFeedbacks);
+  const [reputacaoConfig, setReputacaoConfig] = useState<ReputacaoConfig>({
+    businessName: 'Minha Empresa',
+    googleReviewUrl: '',
+    delayHours: 2,
+    city: 'São Paulo',
+    autoAiReply: true,
+  });
+  const [reputacaoFeedbacks, setReputacaoFeedbacks] = useState<ReputacaoFeedback[]>([]);
   const [repSimRating, setRepSimRating] = useState<number>(5);
   const [repSimName, setRepSimName] = useState('');
   const [repSimPhone, setRepSimPhone] = useState('');
@@ -301,8 +310,9 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
   }, [activeOrgId, organizations, selectedLeadId, workspaceReady]);
 
   const [appointments, setAppointments] = useState<Appointment[]>(initialAppointments);
-  const [services, setServices] = useState<ServiceItem[]>(initialServices);
-  const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDoc[]>(initialKnowledgeDocs);
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDoc[]>([]);
+  const [ragUploading, setRagUploading] = useState(false);
   const [saasClients] = useState<SaaSClient[]>(initialSaaSClients);
 
   // Estados de Interatividade
@@ -532,6 +542,33 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
     if (!workspaceReady || !activeOrgId || activeOrgId === 'org-alllogic') return;
     loadServices(activeOrgId);
     loadAppointments(activeOrgId);
+    const q = encodeURIComponent(activeOrgId);
+    fetch(`/api/knowledge-docs?orgId=${q}`)
+      .then((r) => r.json())
+      .then((d) => { if (d?.success && Array.isArray(d.docs)) setKnowledgeDocs(d.docs); })
+      .catch(() => {});
+    fetch(`/api/cobranca/state?orgId=${q}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success) {
+          if (Array.isArray(d.rules)) setCobrancaRules(d.rules);
+          if (Array.isArray(d.logs)) setCobrancaLogs(d.logs);
+        }
+      })
+      .catch(() => {});
+    fetch(`/api/reputacao/state?orgId=${q}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success) {
+          if (d.config) setReputacaoConfig(d.config);
+          if (Array.isArray(d.feedbacks)) setReputacaoFeedbacks(d.feedbacks);
+        }
+      })
+      .catch(() => {});
+    fetch(`/api/ged?orgId=${q}`)
+      .then((r) => r.json())
+      .then((d) => { if (d?.success && Array.isArray(d.documents)) setGedDocuments(d.documents); })
+      .catch(() => {});
   }, [workspaceReady, activeOrgId]);
 
   // Estados para Configuração do Cérebro da IA & RAG (n8n & Banco)
@@ -876,10 +913,17 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
     }
   };
 
-  const toggleCobrancaRule = (ruleId: string) => {
+  const toggleCobrancaRule = async (ruleId: string) => {
+    const current = cobrancaRules.find((r) => r.id === ruleId);
+    const nextActive = current ? !current.active : true;
     setCobrancaRules((prev) =>
-      prev.map((r) => (r.id === ruleId ? { ...r, active: !r.active } : r))
+      prev.map((r) => (r.id === ruleId ? { ...r, active: nextActive } : r))
     );
+    await fetch('/api/cobranca/state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orgId: activeOrgId, action: 'toggle_rule', ruleId, active: nextActive }),
+    }).catch(() => {});
   };
 
   const handleSendCobrancaTest = async () => {
@@ -901,20 +945,24 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
       const data = await res.json();
       if (res.ok && data.success) {
         setSimResult({ success: true, text: data.feedback });
-        const newLog: CobrancaNotificationLog = {
-          id: `log-${Date.now()}`,
-          orgId: activeOrgId,
-          customerName: simName,
-          customerPhone: simPhone,
-          paymentId: `sim_${Date.now()}`,
-          value: parseFloat(simValue.replace(',', '.')) || 0,
-          stage: simStage,
-          channel: 'whatsapp',
-          status: data.delivered ? 'sent' : 'simulated',
-          sentAt: 'Agora mesmo',
-          description: simDesc,
-        };
-        setCobrancaLogs((prev) => [newLog, ...prev]);
+        const numericValue = parseFloat(simValue.replace(',', '.')) || 0;
+        const logRes = await fetch('/api/cobranca/state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orgId: activeOrgId,
+            action: 'log_notification',
+            customerName: simName,
+            customerPhone: simPhone,
+            paymentId: `cob_${Date.now()}`,
+            value: numericValue,
+            stage: simStage,
+            status: data.delivered ? 'sent' : 'simulated',
+          }),
+        }).then((r) => r.json()).catch(() => null);
+        if (logRes?.success && logRes.log) {
+          setCobrancaLogs((prev) => [logRes.log, ...prev]);
+        }
       } else {
         setSimResult({ success: false, text: data.error || 'Falha ao processar notificação' });
       }
@@ -943,20 +991,24 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
       if (res.ok && data.success) {
         setRepSimResult({ success: true, text: data.feedback });
         const isPromoter = repSimRating >= 4;
-        const newFeedback: ReputacaoFeedback = {
-          id: `rep-${Date.now()}`,
-          orgId: activeOrgId,
-          customerName: repSimName,
-          customerPhone: repSimPhone,
-          rating: repSimRating,
-          category: isPromoter ? 'promotor' : (repSimRating === 3 ? 'neutro' : 'detrator'),
-          googleReviewClicked: isPromoter,
-          createdAt: 'Agora mesmo',
-          status: isPromoter ? 'publicado' : 'resolvido',
-          serviceName: repSimService,
-          comment: isPromoter ? 'Avaliação 5 estrelas compartilhada no Google Meu Negócio!' : 'Feedback recebido e direcionado para acolhimento interno.',
-        };
-        setReputacaoFeedbacks((prev) => [newFeedback, ...prev]);
+        const fbRes = await fetch('/api/reputacao/state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orgId: activeOrgId,
+            action: 'add_feedback',
+            customerName: repSimName,
+            customerPhone: repSimPhone,
+            rating: repSimRating,
+            status: isPromoter ? 'publicado' : 'resolvido',
+            comment: isPromoter
+              ? 'Avaliação 5 estrelas compartilhada no Google Meu Negócio!'
+              : 'Feedback recebido e direcionado para acolhimento interno.',
+          }),
+        }).then((r) => r.json()).catch(() => null);
+        if (fbRes?.success && fbRes.feedback) {
+          setReputacaoFeedbacks((prev) => [fbRes.feedback, ...prev]);
+        }
       } else {
         setRepSimResult({ success: false, text: data.error || 'Falha ao enviar pesquisa' });
       }
@@ -3205,7 +3257,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 {/* Catálogo de Serviços Cadastrados */}
                 <div style={{ padding: '20px', borderRadius: '14px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                    <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#fff' }}>Serviços & Preços Cadastrados</h3>
+                    <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>Serviços & Preços Cadastrados</h3>
                     <button
                       onClick={handleOpenNewService}
                       style={{ fontSize: '0.78rem', color: '#10B981', fontWeight: 600, background: 'transparent', border: 'none', cursor: 'pointer' }}
@@ -3229,7 +3281,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                         }}
                       >
                         <div>
-                          <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#fff' }}>{srv.name}</div>
+                          <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{srv.name}</div>
                           {srv.description && (
                             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px', maxWidth: '600px' }}>
                               {srv.description.length > 95 ? `${srv.description.slice(0, 95)}...` : srv.description}
@@ -3266,49 +3318,66 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 <div style={{ padding: '20px', borderRadius: '14px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
                     <FileText size={18} color="#38BDF8" />
-                    <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#fff' }}>Base de Conhecimento (RAG)</h3>
+                    <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>Base de Conhecimento (RAG)</h3>
                   </div>
                   <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
                     Envie PDFs, tabelas de preço, cardápios ou políticas da empresa. A IA consulta esses arquivos em tempo real e não inventa informações.
                   </p>
 
-                  {/* Dropzone Upload */}
-                  <div
-                    onClick={() => {
-                      const fTitle = prompt('Nome do documento PDF para indexar:');
-                      if (fTitle) {
-                        setKnowledgeDocs((prev) => [
-                          ...prev,
-                          {
-                            id: 'doc-' + Date.now(),
-                            orgId: activeOrgId,
-                            title: fTitle + '.pdf',
-                            fileName: fTitle.toLowerCase().replace(/\s+/g, '_') + '.pdf',
-                            fileSize: '1.2 MB',
-                            chunks: 35,
-                            uploadedAt: 'Hoje',
-                            status: 'indexed',
-                          },
-                        ]);
-                      }
-                    }}
+                  {/* Dropzone Upload Real RAG */}
+                  <label
                     style={{
-                      border: '2px dashed rgba(255, 255, 255, 0.15)',
+                      display: 'block',
+                      border: '2px dashed var(--border-subtle)',
                       borderRadius: '12px',
                       padding: '24px',
                       textAlign: 'center',
-                      cursor: 'pointer',
+                      cursor: ragUploading ? 'wait' : 'pointer',
                       marginBottom: '16px',
-                      backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                      backgroundColor: 'rgba(15, 23, 42, 0.03)',
                     }}
                   >
+                    <input
+                      type="file"
+                      accept=".txt,.md,.csv,.json,.pdf,.docx"
+                      disabled={ragUploading}
+                      style={{ display: 'none' }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setRagUploading(true);
+                        try {
+                          const fd = new FormData();
+                          fd.append('orgId', activeOrgId);
+                          fd.append('title', file.name);
+                          fd.append('file', file);
+                          const res = await fetch('/api/knowledge-docs', { method: 'POST', body: fd });
+                          const data = await res.json();
+                          if (res.ok && data?.doc) {
+                            setKnowledgeDocs((prev) => [data.doc, ...prev]);
+                          } else {
+                            alert(data?.error || 'Não foi possível indexar o arquivo.');
+                          }
+                        } finally {
+                          setRagUploading(false);
+                        }
+                      }}
+                    />
                     <UploadCloud size={32} color="#10B981" style={{ margin: '0 auto 8px' }} />
-                    <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#fff' }}>Clique para enviar arquivo (PDF, TXT, DOCX)</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Indexação vetorial automática</div>
-                  </div>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {ragUploading ? 'Enviando e indexando...' : 'Clique para enviar arquivo (TXT, MD, CSV, JSON, PDF)'}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Salvo no banco de dados e consultado pela IA</div>
+                  </label>
 
                   {/* Lista de Documentos Indexados */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {orgDocs.length === 0 && (
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'center', padding: '12px' }}>
+                        Nenhum documento enviado para esta empresa ainda.
+                      </div>
+                    )}
                     {orgDocs.map((doc) => (
                       <div
                         key={doc.id}
@@ -3320,18 +3389,32 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between',
+                          gap: '8px',
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <FileText size={16} color="#60A5FA" />
-                          <div>
-                            <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#fff' }}>{doc.title}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                          <FileText size={16} color="#60A5FA" style={{ flexShrink: 0 }} />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{doc.title}</div>
                             <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{doc.fileSize} · {doc.chunks} fragmentos semânticos</div>
                           </div>
                         </div>
-                        <span style={{ fontSize: '0.68rem', background: 'rgba(16, 185, 129, 0.15)', color: '#34D399', padding: '2px 8px', borderRadius: '99px', fontWeight: 600 }}>
-                          Indexado
-                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                          <span style={{ fontSize: '0.68rem', background: 'rgba(16, 185, 129, 0.15)', color: '#059669', padding: '2px 8px', borderRadius: '99px', fontWeight: 600 }}>
+                            Indexado
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const r = await fetch(`/api/knowledge-docs?id=${encodeURIComponent(doc.id)}&orgId=${encodeURIComponent(activeOrgId)}`, { method: 'DELETE' });
+                              if (r.ok) setKnowledgeDocs((prev) => prev.filter((d) => d.id !== doc.id));
+                            }}
+                            style={{ padding: '4px', background: 'transparent', border: 'none', color: '#EF4444', cursor: 'pointer' }}
+                            title="Remover documento"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -4935,10 +5018,40 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   </p>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <button
-                    type="button"
-                    onClick={() => alert('Simulação: Upload de documento acionado! A IA processará o OCR e extrairá datas e cláusulas automaticamente.')}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <select
+                    value={gedCategoryUpload}
+                    onChange={(e) => setGedCategoryUpload(e.target.value as any)}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid var(--border-subtle)',
+                      backgroundColor: 'var(--bg-surface-elevated)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.8rem',
+                    }}
+                  >
+                    <option value="contrato">Contrato</option>
+                    <option value="certidao">Certidão</option>
+                    <option value="nota_fiscal">Nota Fiscal</option>
+                    <option value="laudo">Laudo</option>
+                    <option value="outro">Outro</option>
+                  </select>
+                  <input
+                    type="date"
+                    value={gedExpiresUpload}
+                    onChange={(e) => setGedExpiresUpload(e.target.value)}
+                    title="Data de vencimento (opcional)"
+                    style={{
+                      padding: '7px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid var(--border-subtle)',
+                      backgroundColor: 'var(--bg-surface-elevated)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.8rem',
+                    }}
+                  />
+                  <label
                     style={{
                       padding: '9px 16px',
                       borderRadius: '8px',
@@ -4947,16 +5060,45 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                       fontSize: '0.84rem',
                       fontWeight: 600,
                       border: 'none',
-                      cursor: 'pointer',
+                      cursor: gedUploading ? 'wait' : 'pointer',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '8px',
                       boxShadow: '0 4px 12px rgba(2, 132, 199, 0.3)',
                     }}
                   >
+                    <input
+                      type="file"
+                      disabled={gedUploading}
+                      style={{ display: 'none' }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setGedUploading(true);
+                        try {
+                          const fd = new FormData();
+                          fd.append('orgId', activeOrgId);
+                          fd.append('title', file.name);
+                          fd.append('category', gedCategoryUpload);
+                          if (gedExpiresUpload) fd.append('expiresAt', gedExpiresUpload);
+                          fd.append('file', file);
+                          const res = await fetch('/api/ged', { method: 'POST', body: fd });
+                          const data = await res.json();
+                          if (res.ok && data?.document) {
+                            setGedDocuments((prev) => [data.document, ...prev]);
+                            setGedExpiresUpload('');
+                          } else {
+                            alert(data?.error || 'Falha ao enviar documento.');
+                          }
+                        } finally {
+                          setGedUploading(false);
+                        }
+                      }}
+                    />
                     <UploadCloud size={16} />
-                    Fazer Upload & Ler com OCR
-                  </button>
+                    {gedUploading ? 'Enviando...' : 'Fazer Upload & Arquivar'}
+                  </label>
                 </div>
               </div>
 
@@ -4964,8 +5106,8 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
                 <div style={{ backgroundColor: 'var(--bg-surface)', padding: '16px 20px', borderRadius: '12px', border: '1px solid var(--border-subtle)' }}>
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Armazenamento em Nuvem</span>
-                  <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#fff', marginTop: '4px' }}>
-                    2.7 GB <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 400 }}>/ 100 GB</span>
+                  <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '4px' }}>
+                    {gedDocuments.length} <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 400 }}>arquivos salvos</span>
                   </div>
                   <div style={{ width: '100%', height: '6px', backgroundColor: 'rgba(255, 255, 255, 0.08)', borderRadius: '99px', marginTop: '10px', overflow: 'hidden' }}>
                     <div style={{ width: '3%', height: '100%', backgroundColor: '#38BDF8' }} />
@@ -5011,7 +5153,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                         width: '100%',
                         backgroundColor: 'transparent',
                         border: 'none',
-                        color: '#fff',
+                        color: 'var(--text-primary)',
                         fontSize: '0.84rem',
                         outline: 'none',
                       }}
@@ -5066,7 +5208,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                         .map((doc) => (
                           <tr key={doc.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.04)' }}>
                             <td style={{ padding: '14px 16px' }}>
-                              <div style={{ fontWeight: 600, color: '#fff' }}>{doc.title}</div>
+                              <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{doc.title}</div>
                               <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                                 {doc.fileName} • {doc.fileSize} • Enviado {doc.uploadedAt}
                               </div>
@@ -5101,7 +5243,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                                 {doc.ocrExtractedText || 'Processando OCR...'}
                               </div>
                             </td>
-                            <td style={{ padding: '14px 16px', color: doc.expiresAt ? '#fff' : 'var(--text-muted)' }}>
+                            <td style={{ padding: '14px 16px', color: doc.expiresAt ? 'var(--text-primary)' : 'var(--text-muted)' }}>
                               {doc.expiresAt ? new Date(doc.expiresAt + 'T00:00:00').toLocaleDateString('pt-BR') : 'Sem expiração'}
                             </td>
                             <td style={{ padding: '14px 16px' }}>
@@ -5129,22 +5271,42 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                                 {doc.whatsappSynced ? 'Sincronizado' : 'Manual'}
                               </span>
                             </td>
-                            <td style={{ padding: '14px 16px', textAlign: 'right' }}>
+                            <td style={{ padding: '14px 16px', textAlign: 'right', display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
                               <button
                                 type="button"
-                                onClick={() => alert(`Visualizando dados OCR do documento: ${doc.title}\n\nTexto Extraído pela IA:\n${doc.ocrExtractedText}`)}
+                                onClick={() => alert(`Documento: ${doc.title}\n\nTexto Extraído:\n${doc.ocrExtractedText || 'Sem texto extraído.'}`)}
                                 style={{
                                   padding: '5px 10px',
                                   borderRadius: '6px',
                                   backgroundColor: 'rgba(56, 189, 248, 0.15)',
                                   border: '1px solid rgba(56, 189, 248, 0.3)',
-                                  color: '#38BDF8',
+                                  color: '#0284C7',
                                   fontSize: '0.72rem',
                                   fontWeight: 600,
                                   cursor: 'pointer',
                                 }}
                               >
-                                Ver Detalhes OCR
+                                Ver OCR
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const r = await fetch(`/api/ged?id=${encodeURIComponent(doc.id)}&orgId=${encodeURIComponent(activeOrgId)}`, { method: 'DELETE' });
+                                  if (r.ok) setGedDocuments((prev) => prev.filter((d) => d.id !== doc.id));
+                                }}
+                                style={{
+                                  padding: '5px 8px',
+                                  borderRadius: '6px',
+                                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                                  color: '#EF4444',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                                title="Excluir documento"
+                              >
+                                <Trash2 size={13} />
                               </button>
                             </td>
                           </tr>
@@ -7363,7 +7525,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   <Calendar size={18} />
                 </div>
                 <div>
-                  <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff' }}>
+                  <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                     {editingService ? 'Editar Serviço' : 'Novo Serviço'}
                   </h3>
                   <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
