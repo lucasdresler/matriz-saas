@@ -203,7 +203,7 @@ describe('AllLogic Partners — referência de afiliado', () => {
     });
     expect(snapshot.originalAmountCents).toBe(47880);
     expect(snapshot.eligibleAmountCents).toBe(47880);
-    expect(snapshot.commissionRateBps).toBe(2000);
+    expect(snapshot.commissionRateBps).toBe(1500);
     expect(hashAffiliatePricingSnapshot(snapshot)).toMatch(/^[a-f0-9]{64}$/);
     expect(hashAffiliatePricingSnapshot(snapshot)).toBe(hashAffiliatePricingSnapshot(snapshot));
   });
@@ -217,8 +217,8 @@ describe('AllLogic Partners — referência de afiliado', () => {
       affiliateCode: 'AL-A1B2C3D4', planId: 'custom_project', category: 'custom',
       billingCycle: 'one_time', originalAmount: 1000,
     });
-    expect(website.commissionRateBps).toBe(2000);
-    expect(custom.commissionRateBps).toBe(1500);
+    expect(website.commissionRateBps).toBe(1000);
+    expect(custom.commissionRateBps).toBe(1000);
     expect(() => buildAffiliatePricingSnapshot({
       affiliateCode: 'AL-A1B2C3D4', planId: 'custom_project', category: 'custom',
       billingCycle: 'monthly', originalAmount: 1000,
@@ -249,8 +249,8 @@ describe('AllLogic Partners — referência de afiliado', () => {
     expect(mockedQuery).toHaveBeenCalledTimes(1);
     expect(mockedQuery.mock.calls[0][1]).toEqual([
       'AL-A1B2C3D4', 'agenda_pro', 'saas', 'monthly', null, 'sub_123',
-      49.9, 49.9, 2000, 'BRL',
-      JSON.stringify({ schemaVersion: 1, planId: 'agenda_pro', category: 'saas', billingCycle: 'monthly', originalAmountCents: 4990, eligibleAmountCents: 4990, commissionRateBps: 2000, currency: 'BRL', pricingSource: 'checkout_catalog_v1' }),
+      49.9, 49.9, 1500, 'BRL',
+      JSON.stringify({ schemaVersion: 1, planId: 'agenda_pro', category: 'saas', billingCycle: 'monthly', originalAmountCents: 4990, eligibleAmountCents: 4990, commissionRateBps: 1500, currency: 'BRL', pricingSource: 'checkout_catalog_v1' }),
       expect.any(String), null,
     ]);
 

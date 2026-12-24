@@ -77,8 +77,9 @@ export interface AffiliatePricingSnapshot {
 export function buildAffiliatePricingSnapshot(input: Omit<AffiliatePaymentReference, 'paymentId' | 'subscriptionId'>): AffiliatePricingSnapshot {
   const originalAmountCents = Math.round(input.originalAmount * 100);
   const eligibleAmountCents = Math.round((input.eligibleAmount ?? input.originalAmount) * 100);
-  const commissionRateBps = input.category === 'saas' || input.category === 'hosting' || input.category === 'website' ? 2000
-    : input.category === 'custom' ? 1500 : -1;
+  const commissionRateBps = input.category === 'saas' ? 1500
+    : input.category === 'hosting' ? 1200
+    : (input.category === 'website' || input.category === 'custom') ? 1000 : -1;
   const recurringCategory = input.category === 'saas' || input.category === 'hosting';
   const validCycle = recurringCategory
     ? input.billingCycle === 'monthly' || input.billingCycle === 'yearly'
