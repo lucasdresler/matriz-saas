@@ -137,8 +137,8 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [selectedLeadId, setSelectedLeadId] = useState<string>('');
 
-  // Navegação Principal (Inicia direto no Funil CRM para o trabalho diário)
-  const [activeTab, setActiveTab] = useState<DashboardTab>('kanban');
+  // Navegação Principal (Inicia na Visão Geral ao entrar no Hub)
+  const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
 
   // Estados do Agillex GED (Documentos reais em PostgreSQL)
   const [gedDocuments, setGedDocuments] = useState<GedDocument[]>([]);
@@ -604,7 +604,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
     return () => {
       isMounted = false;
     };
-  }, [activeOrgId]);
+  }, [workspaceReady, activeOrgId]);
 
   const handleSaveAgentConfig = async () => {
     if (!systemPrompt || systemPrompt.trim() === '') {
@@ -1280,13 +1280,6 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
 
   const currentLeadMessages = selectedLead ? (messages[selectedLead.id] || []) : [];
 
-  // Auto-scroll para a mensagem mais recente ao carregar conversa ou receber nova mensagem
-  useEffect(() => {
-    if (activeTab === 'livechat' && selectedLeadId) {
-      chatMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [activeTab, selectedLeadId, currentLeadMessages.length]);
-
   // Alternar pausa da IA para um lead (Human Handoff)
   const toggleAiForLead = (leadId: string) => {
     setLeads((prev) =>
@@ -1726,7 +1719,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <Calendar size={17} />
-                  <span style={{ fontSize: '0.86rem' }}>Agenda</span>
+                  <span style={{ fontSize: '0.86rem' }}>Agillex Agenda</span>
                 </div>
                 <span style={{ fontSize: '0.72rem', background: 'rgba(59, 130, 246, 0.2)', color: '#93C5FD', padding: '1px 6px', borderRadius: '99px', fontWeight: 600 }}>
                   {orgAppointments.length}
@@ -1751,7 +1744,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <MessageSquare size={17} />
-                  <span style={{ fontSize: '0.86rem' }}>Atendimento</span>
+                  <span style={{ fontSize: '0.86rem' }}>Agillex Atende</span>
                 </div>
                 <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: '#10B981' }} />
               </button>
@@ -1798,7 +1791,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 }}
               >
                 <Receipt size={17} />
-                <span style={{ fontSize: '0.86rem' }}>Cobrança</span>
+                <span style={{ fontSize: '0.86rem' }}>Agillex Cobrança</span>
               </button>
             )}
 
@@ -1818,7 +1811,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 }}
               >
                 <Star size={17} />
-                <span style={{ fontSize: '0.86rem' }}>Reputação</span>
+                <span style={{ fontSize: '0.86rem' }}>Agillex Reputação</span>
               </button>
             )}
 
@@ -1838,7 +1831,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 }}
               >
                 <FolderOpen size={17} />
-                <span style={{ fontSize: '0.86rem' }}>Documentos</span>
+                <span style={{ fontSize: '0.86rem' }}>Agillex GED</span>
               </button>
             )}
           </div>
@@ -2057,7 +2050,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               <h1 className="topbar-title" style={{ fontSize: '1.15rem', fontWeight: 700, color: '#fff', letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>
                 {activeTab === 'overview' && 'Visão Geral'}
                 {activeTab === 'kanban' && 'Funil CRM'}
-                {activeTab === 'livechat' && 'Live Chat WhatsApp'}
+                {activeTab === 'livechat' && 'Agillex Atende — Live Chat WhatsApp'}
                 {activeTab === 'agenda' && 'Agillex Agenda'}
                 {activeTab === 'ai_brain' && 'Cérebro IA & RAG'}
                 {activeTab === 'whatsapp' && 'Conexão WhatsApp'}
