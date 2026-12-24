@@ -57,6 +57,7 @@ import {
   Eye,
   EyeOff,
   CreditCard,
+  BookOpen,
 } from 'lucide-react';
 import {
   initialOrganizations,
@@ -74,6 +75,7 @@ import {
 } from '@/lib/mockData';
 import { Organization, Lead, LeadStatus, ChatMessage, Appointment, ServiceItem, KnowledgeDoc, SaaSClient, CobrancaRule, CobrancaNotificationLog, CobrancaStage, ReputacaoFeedback, ReputacaoConfig, GedDocument } from '@/types';
 import AgendaModule from '@/components/AgendaModule';
+import ProductTutorialModal from '@/components/ProductTutorialModal';
 
 type DashboardTab = 'overview' | 'kanban' | 'livechat' | 'agenda' | 'ai_brain' | 'whatsapp' | 'saas' | 'cobranca' | 'reputacao' | 'ged';
 type ImportedLeadRow = Record<string, unknown>;
@@ -336,6 +338,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
   const [mobileChatView, setMobileChatView] = useState<'list' | 'chat'>('list');
   const [moduleModalOpen, setModuleModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [tutorialModalOpen, setTutorialModalOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [rescheduleApt, setRescheduleApt] = useState<Appointment | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState<string>('');
@@ -2072,6 +2075,28 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={() => setTutorialModalOpen(true)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 11px',
+                borderRadius: '99px',
+                backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                border: '1px solid rgba(56, 189, 248, 0.3)',
+                color: '#38BDF8',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+              title="Ver tutorial de uso e configuração deste módulo"
+            >
+              <BookOpen size={13} />
+              <span className="desktop-only">Tutorial</span>
+            </button>
+
             {/* Status Conexão WhatsApp (Se módulo Atendimento contratado) */}
             {currentOrg.modules?.atendimento && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '99px', backgroundColor: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.25)' }}>
@@ -5319,6 +5344,13 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
           )}
         </div>
       </main>
+
+      {/* MODAL DE TUTORIAL CONTEXTUAL POR MÓDULO */}
+      <ProductTutorialModal
+        activeTab={activeTab}
+        isOpen={tutorialModalOpen}
+        onClose={() => setTutorialModalOpen(false)}
+      />
 
       {/* BARRA INFERIOR DE NAVEGAÇÃO RÁPIDA NO MOBILE */}
       <nav className="mobile-bottom-nav" aria-label="Navegação rápida mobile">
