@@ -307,7 +307,7 @@ export async function POST(req: NextRequest) {
           [message || '', newStatus, unreadIncrement, leadId, organizationId]
         );
       } else {
-        if (sender === 'human' || body?.fromMe === true) {
+        if (sender === 'human' || body?.fromMe === true || body?.onlyExistingLead === true || body?.onlyExistingLead === 'true') {
           await client.query(
             `UPDATE public.whatsapp_webhook_events
              SET status = 'ignored', processed_at = timezone('utc'::text, now())
