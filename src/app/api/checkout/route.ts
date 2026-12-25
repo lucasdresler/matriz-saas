@@ -246,6 +246,8 @@ export async function POST(request: Request) {
             if (currentModules.length === 0) {
               if (existing.category === 'combo') {
                 currentModules = ['agenda', 'atendimento', 'crm', 'cobranca'];
+              } else if (existing.category === 'destrava') {
+                currentModules = ['agenda', 'atendimento', 'crm', 'reputacao'];
               } else if (existing.category === 'agenda' || existing.slug === 'salao-bonitao') {
                 currentModules = ['agenda'];
               } else if (existing.category) {

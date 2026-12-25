@@ -52,6 +52,12 @@ const MODULE_HEADER_CONTENT: Record<
     subtitle:
       'Atendimento IA 24/7 no WhatsApp, Agendamento Online, CRM Kanban e Agillex Pay unificados em uma única plataforma.',
   },
+  destrava: {
+    title: 'Contratação Segura do Combo Agillex Destrava',
+    trialTitle: 'Ativação Segura do Combo Agillex Destrava',
+    subtitle:
+      'Atendimento IA 24/7 no WhatsApp, Agenda Online, CRM Kanban e Reputação 5 Estrelas no Google integrados para captação e conversão local.',
+  },
   atendimento: {
     title: 'Contratação Segura do Agillex Atende (IA)',
     trialTitle: 'Ativação Segura do Agillex Atende (IA)',
@@ -102,7 +108,7 @@ const MODULE_HEADER_CONTENT: Record<
   },
 };
 
-const UPGRADE_MODULES: ModuleType[] = ['combo', 'agenda', 'atendimento', 'cobranca', 'reputacao', 'ged'];
+const UPGRADE_MODULES: ModuleType[] = ['combo', 'destrava', 'agenda', 'atendimento', 'cobranca', 'reputacao', 'ged'];
 
 function CheckoutContent() {
   const searchParams = useSearchParams();
@@ -117,7 +123,9 @@ function CheckoutContent() {
   const initialPlanParam = searchParams.get('plano') || '';
   const initialPlanId =
     initialPlanParam ||
-    (initialModule === 'atendimento'
+    (initialModule === 'destrava'
+      ? 'destrava'
+      : initialModule === 'atendimento'
       ? 'pro'
       : initialModule === 'agenda'
       ? 'agenda_intermediario'
@@ -759,6 +767,17 @@ function CheckoutContent() {
                   >
                     <Sparkles size={16} />
                     <span>Combo Agillex Hub Pro</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedModule('destrava');
+                    }}
+                    className={`checkout-module-btn ${selectedModule === 'destrava' ? 'checkout-module-btn--active' : ''}`}
+                  >
+                    <Zap size={16} />
+                    <span>Agillex Destrava (Combo)</span>
                   </button>
 
                   <button

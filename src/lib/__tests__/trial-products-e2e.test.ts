@@ -87,6 +87,7 @@ describe('Trial 14 dias — provisionamento exato dos 6 produtos Agillex', () =>
 
   const cases: Array<{ planId: string; expectedModules: string[] }> = [
     { planId: 'combo', expectedModules: ['agenda', 'atendimento', 'crm', 'cobranca'] },
+    { planId: 'destrava', expectedModules: ['agenda', 'atendimento', 'crm', 'reputacao'] },
     { planId: 'agenda_inicial', expectedModules: ['agenda'] },
     { planId: 'starter', expectedModules: ['atendimento', 'crm'] },
     { planId: 'atende-combo', expectedModules: ['agenda', 'atendimento', 'crm'] },

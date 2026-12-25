@@ -7,9 +7,9 @@ export type AffiliateCategory = 'saas' | 'hosting' | 'website' | 'custom';
 
 export function getAffiliateCategoryForModule(module: string): AffiliateCategory | null {
   if (module === 'hospedagem' || module === 'vps') return 'hosting';
-  // Os seis produtos comerciais são Agenda, Atende, Hub/Combo, Cobrança,
-  // Reputação e GED. CRM é módulo integrante do Atende, não produto separado.
-  if (['combo', 'agenda', 'atendimento', 'cobranca', 'reputacao', 'ged'].includes(module)) return 'saas';
+  // Os produtos comerciais SaaS são Agenda, Atende, Hub/Combo, Destrava, Cobrança,
+  // Reputação e GED. CRM é módulo integrante do Atende/Combos, não produto separado.
+  if (['combo', 'destrava', 'agenda', 'atendimento', 'cobranca', 'reputacao', 'ged'].includes(module)) return 'saas';
   return null;
 }
 

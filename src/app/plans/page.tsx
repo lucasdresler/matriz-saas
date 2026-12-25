@@ -11,6 +11,12 @@ const products: Array<{ module: ModuleType; name: string; description: string; c
     color: '#1F6FFF',
   },
   {
+    module: 'destrava',
+    name: 'Agillex Destrava (Combo)',
+    description: 'Combo de captação e conversão local: Atende Pro, Agenda 5 Prof., CRM Kanban e Reputação Pro.',
+    color: '#00F5D4',
+  },
+  {
     module: 'agenda',
     name: 'Agillex Agenda',
     description: 'Agendamentos online sincronizados com Google Calendar e WhatsApp.',

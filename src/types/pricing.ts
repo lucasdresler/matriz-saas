@@ -1,4 +1,4 @@
-export type ModuleType = 'atendimento' | 'agenda' | 'combo' | 'hospedagem' | 'vps' | 'dominio' | 'cobranca' | 'reputacao' | 'ged';
+export type ModuleType = 'atendimento' | 'agenda' | 'combo' | 'destrava' | 'hospedagem' | 'vps' | 'dominio' | 'cobranca' | 'reputacao' | 'ged';
 export type BillingCycle = 'monthly' | 'yearly';
 export type BillingMethod = 'CREDIT_CARD' | 'DEBIT_CARD' | 'PIX' | 'BOLETO';
 
@@ -159,6 +159,27 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
       'Transbordo humano em 1 clique com histórico preservado',
       'Base de conhecimento personalizada para o seu negócio',
       'Suporte prioritário e onboarding guiado pela AllLogic Online',
+    ],
+  },
+  'destrava': {
+    id: 'destrava',
+    name: 'Agillex Destrava',
+    module: 'destrava',
+    badge: 'Combo Captação & Conversão',
+    tagline: 'Combo focado em captação e conversão local: Agillex Atende Pro, Agillex Agenda Pro, CRM Kanban e Agillex Reputação Pro.',
+    priceMonthly: 249.90,
+    priceYearlyMonthly: 199.90,
+    annualTotal: 2398.80,
+    conversationsLimit: 2000,
+    professionalsLimit: 5,
+    includedModules: ['agenda', 'atendimento', 'crm', 'reputacao'],
+    features: [
+      'Agillex Atende Pro no WhatsApp Oficial 24/7 (até 2.000 conversas/mês com texto e áudio)',
+      'Agillex Agenda Pro para equipe de até 5 profissionais com Google Calendar em tempo real',
+      'Agillex CRM Kanban integrado para gestão de leads e triagem qualificada',
+      'Agillex Reputação Pro (até 250 convites/mês + filtro protetor + respostas IA no Google)',
+      'Confirmações e lembretes automáticos no WhatsApp que reduzem faltas',
+      '14 dias de teste grátis — sem fidelidade e suporte AllLogic Online',
     ],
   },
 
@@ -614,6 +635,7 @@ export function getPlanPrice(plan: PlanConfig, cycle: BillingCycle): number {
 export function getPlanIncludedModules(plan: PlanConfig): string[] {
   if (plan.includedModules?.length) return [...plan.includedModules];
   if (plan.module === 'combo') return ['agenda', 'atendimento', 'crm', 'cobranca'];
+  if (plan.module === 'destrava') return ['agenda', 'atendimento', 'crm', 'reputacao'];
   if (plan.module === 'atendimento') return ['atendimento', 'crm'];
   return [plan.module];
 }

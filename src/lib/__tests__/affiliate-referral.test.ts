@@ -160,8 +160,8 @@ describe('AllLogic Partners — referência de afiliado', () => {
     expect(getAffiliateCodeFromRequest(request)).toBeNull();
   });
 
-  it('classifica os seis produtos comerciais da Família Agillex como SaaS', () => {
-    for (const module of ['agenda', 'atendimento', 'combo', 'cobranca', 'reputacao', 'ged']) {
+  it('classifica os produtos comerciais da Família Agillex como SaaS', () => {
+    for (const module of ['agenda', 'atendimento', 'combo', 'destrava', 'cobranca', 'reputacao', 'ged']) {
       expect(getAffiliateCategoryForModule(module)).toBe('saas');
     }
     expect(getAffiliateCategoryForModule('crm')).toBeNull();

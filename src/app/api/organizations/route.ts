@@ -29,6 +29,18 @@ function getModules(category: string | null, slug: string, plan?: string | null,
   const p = (plan || '').toLowerCase();
   const c = (category || '').toLowerCase();
 
+  // Combo Agillex Destrava (Atende + Agenda + CRM + Reputação, sem Cobrança/Pay)
+  if (c === 'destrava' || p.includes('destrava')) {
+    return {
+      agenda: true,
+      atendimento: true,
+      crm: true,
+      cobranca: false,
+      reputacao: true,
+      ged: false,
+    };
+  }
+
   // Verifica se é plano combo (plano unificado / pacote completo com múltiplos módulos)
   const isCombo = c === 'combo' || /\b(combo|enterprise|unificado)\b/i.test(p);
 
