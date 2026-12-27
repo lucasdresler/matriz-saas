@@ -1509,6 +1509,39 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
   const [wlCustomDomain, setWlCustomDomain] = useState(currentOrg.branding?.customDomain || '');
   const [wlSaving, setWlSaving] = useState(false);
   const [wlSavedMsg, setWlSavedMsg] = useState('');
+  const [partnerInvoices, setPartnerInvoices] = useState<Array<{
+    id: string;
+    reference_month: string;
+    active_clients_count: number;
+    discount_percent: number;
+    gross_cents: number;
+    discount_cents: number;
+    net_cents: number;
+    invoice_url: string | null;
+    bank_slip_url: string | null;
+    status: string;
+    created_at: string;
+  }>>([]);
+  const [partnerBillingLoading, setPartnerBillingLoading] = useState(false);
+  const [partnerBillingMsg, setPartnerBillingMsg] = useState('');
+  const [subClientModalOpen, setSubClientModalOpen] = useState(false);
+  const [subClientName, setSubClientName] = useState('');
+  const [subClientEmail, setSubClientEmail] = useState('');
+  const [subClientPlan, setSubClientPlan] = useState('Agillex Hub Pro');
+  const [subClientPrice, setSubClientPrice] = useState('249.90');
+  const [subClientSaving, setSubClientSaving] = useState(false);
+  const [subClientError, setSubClientError] = useState('');
+  const [subClientCreds, setSubClientCreds] = useState<{ email: string; temporaryPassword: string; loginUrl: string } | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== 'saas' || !isPartnerOrSuperAdmin || !activeOrgId || activeOrgId === 'org-alllogic') return;
+    fetch(`/api/partner/billing?orgId=${encodeURIComponent(activeOrgId)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success && Array.isArray(d.invoices)) setPartnerInvoices(d.invoices);
+      })
+      .catch(() => {});
+  }, [activeTab, isPartnerOrSuperAdmin, activeOrgId]);
 
   useEffect(() => {
     setWlBrandName(currentOrg.branding?.brandName || 'Agillex');
@@ -3640,31 +3673,14 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#fff' }}>Empresas Cadastradas na Plataforma</h3>
                   <button
-                    onClick={async () => {
-                      const cName = prompt('Nome do novo cliente / empresa:');
-                      if (!cName) return;
-                      const cPlan = prompt('Plano (Agillex Hub Pro, Agenda Pro, Atende Pro):') || 'Agillex Hub Pro';
-                      const cPrice = Number(prompt('Valor mensal cobrado do cliente (ex: 249.90):') || '0');
-                      try {
-                        const res = await fetch('/api/organizations', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            name: cName,
-                            plan: cPlan,
-                            category: 'Combo',
-                            monthlyPrice: Number.isFinite(cPrice) ? cPrice : 0,
-                          }),
-                        });
-                        const data = await res.json();
-                        if (!res.ok || !data?.organization) {
-                          alert(data?.error || 'Erro ao cadastrar sub-cliente.');
-                          return;
-                        }
-                        setOrganizations((prev) => [...prev, data.organization]);
-                      } catch {
-                        alert('Erro de rede ao cadastrar sub-cliente.');
-                      }
+                    onClick={() => {
+                      setSubClientName('');
+                      setSubClientEmail('');
+                      setSubClientPlan('Agillex Hub Pro');
+                      setSubClientPrice('249.90');
+                      setSubClientError('');
+                      setSubClientCreds(null);
+                      setSubClientModalOpen(true);
                     }}
                     style={{
                       padding: '8px 14px',
@@ -3678,6 +3694,124 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                     + Adicionar Assinante
                   </button>
                 </div>
+
+                {subClientModalOpen && (
+                  <div style={{ padding: '20px', borderBottom: '1px solid var(--border-subtle)', backgroundColor: 'var(--bg-surface-elevated)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                      <strong style={{ fontSize: '0.95rem', color: 'var(--text-primary)' }}>Cadastrar Novo Cliente na Carteira</strong>
+                      <button type="button" onClick={() => setSubClientModalOpen(false)} style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Fechar</button>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '12px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Empresa do Cliente *</label>
+                        <input
+                          type="text"
+                          value={subClientName}
+                          onChange={(e) => setSubClientName(e.target.value)}
+                          placeholder="Ex: Clínica Sorriso"
+                          style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#fff', color: '#0F172A', fontSize: '0.84rem' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>E-mail de Acesso do Cliente *</label>
+                        <input
+                          type="email"
+                          value={subClientEmail}
+                          onChange={(e) => setSubClientEmail(e.target.value)}
+                          placeholder="contato@cliente.com.br"
+                          style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#fff', color: '#0F172A', fontSize: '0.84rem' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Plano Contratado *</label>
+                        <select
+                          value={subClientPlan}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSubClientPlan(val);
+                            const map: Record<string, string> = {
+                              'Agillex Hub Pro': '249.90',
+                              'Agillex Agenda Starter': '49.90',
+                              'Agillex Agenda Pro': '99.90',
+                              'Agillex Atende Starter': '99.90',
+                              'Agillex Atende Pro': '179.90',
+                            };
+                            if (map[val]) setSubClientPrice(map[val]);
+                          }}
+                          style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#fff', color: '#0F172A', fontSize: '0.84rem' }}
+                        >
+                          <option value="Agillex Hub Pro">Agillex Hub Pro (R$ 249,90)</option>
+                          <option value="Agillex Agenda Starter">Agillex Agenda Starter (R$ 49,90)</option>
+                          <option value="Agillex Agenda Pro">Agillex Agenda Pro (R$ 99,90)</option>
+                          <option value="Agillex Atende Starter">Agillex Atende Starter (R$ 99,90)</option>
+                          <option value="Agillex Atende Pro">Agillex Atende Pro (R$ 179,90)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Valor Tabela (R$) *</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={subClientPrice}
+                          onChange={(e) => setSubClientPrice(e.target.value)}
+                          style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#fff', color: '#0F172A', fontSize: '0.84rem' }}
+                        />
+                      </div>
+                    </div>
+
+                    {subClientError && (
+                      <div style={{ fontSize: '0.8rem', color: '#DC2626', fontWeight: 600, marginBottom: '10px' }}>{subClientError}</div>
+                    )}
+
+                    {subClientCreds && (
+                      <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: '#ECFDF5', border: '1px solid #A7F3D0', color: '#065F46', fontSize: '0.82rem', marginBottom: '10px' }}>
+                        <strong>Cliente criado com sucesso!</strong> Repasse os dados abaixo para o acesso inicial (troca de senha obrigatória no 1º login):<br />
+                        <strong>URL:</strong> {subClientCreds.loginUrl} · <strong>Login:</strong> {subClientCreds.email} · <strong>Senha provisória:</strong> <code>{subClientCreds.temporaryPassword}</code>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={subClientSaving}
+                      onClick={async () => {
+                        setSubClientError('');
+                        setSubClientCreds(null);
+                        if (!subClientName.trim() || !subClientEmail.trim()) {
+                          setSubClientError('Informe a empresa e o e-mail de acesso do cliente.');
+                          return;
+                        }
+                        setSubClientSaving(true);
+                        try {
+                          const res = await fetch('/api/organizations', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              name: subClientName.trim(),
+                              clientEmail: subClientEmail.trim(),
+                              plan: subClientPlan,
+                              category: 'Combo',
+                              monthlyPrice: Number(subClientPrice) || 0,
+                            }),
+                          });
+                          const data = await res.json();
+                          if (!res.ok || !data?.organization) {
+                            setSubClientError(data?.error || 'Erro ao cadastrar cliente.');
+                            return;
+                          }
+                          setOrganizations((prev) => [...prev, data.organization]);
+                          if (data.clientCredentials) setSubClientCreds(data.clientCredentials);
+                        } catch {
+                          setSubClientError('Erro de rede ao cadastrar cliente.');
+                        } finally {
+                          setSubClientSaving(false);
+                        }
+                      }}
+                      style={{ padding: '8px 16px', borderRadius: '8px', backgroundColor: '#2563EB', color: '#fff', fontSize: '0.82rem', fontWeight: 600 }}
+                    >
+                      {subClientSaving ? 'Criando Cliente...' : 'Criar Workspace e Acesso do Cliente'}
+                    </button>
+                  </div>
+                )}
 
                 <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                   <thead>
@@ -3736,6 +3870,118 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   </tbody>
                 </table>
               </div>
+
+              {/* Faturamento Atacado do Parceiro (Asaas · 22% / 30% OFF) */}
+              {(() => {
+                const count = managedOrgs.length;
+                const discountPct = count >= 10 ? 30 : 22;
+                const grossCents = managedOrgs.reduce((acc, o) => acc + (o.monthlyPriceCents || 0), 0);
+                const discountCents = Math.round(grossCents * (discountPct / 100));
+                const netCents = Math.max(0, grossCents - discountCents);
+                return (
+                  <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '12px', border: '1px solid var(--border-subtle)', padding: '20px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+                      <div>
+                        <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                          Faturamento Atacado do Parceiro (Asaas)
+                        </h3>
+                        <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                          Desconto automático aplicado conforme sua carteira: <strong>22% OFF</strong> (1–9 clientes) ou <strong>30% OFF</strong> (10+ clientes).
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={partnerBillingLoading}
+                        onClick={async () => {
+                          setPartnerBillingLoading(true);
+                          setPartnerBillingMsg('');
+                          try {
+                            const res = await fetch('/api/partner/billing', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ orgId: currentOrg.id }),
+                            });
+                            const data = await res.json();
+                            if (res.ok && data?.invoice) {
+                              setPartnerInvoices((prev) => [data.invoice, ...prev]);
+                              setPartnerBillingMsg('Fatura gerada no Asaas com sucesso!');
+                            } else {
+                              setPartnerBillingMsg(data?.error || 'Não foi possível gerar a fatura.');
+                            }
+                          } catch {
+                            setPartnerBillingMsg('Erro de rede ao gerar fatura no Asaas.');
+                          } finally {
+                            setPartnerBillingLoading(false);
+                          }
+                        }}
+                        style={{ padding: '9px 16px', borderRadius: '8px', backgroundColor: '#059669', color: '#fff', fontSize: '0.82rem', fontWeight: 600 }}
+                      >
+                        {partnerBillingLoading ? 'Gerando Fatura...' : 'Gerar Fatura Atacado (Asaas)'}
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '14px' }}>
+                      <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)' }}>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Desconto Atual</div>
+                        <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#2563EB' }}>{discountPct}% OFF ({count} cliente{count === 1 ? '' : 's'})</div>
+                      </div>
+                      <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)' }}>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Valor Tabela</div>
+                        <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)' }}>R$ {(grossCents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</div>
+                      </div>
+                      <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)' }}>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Total Atacado a Pagar</div>
+                        <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#059669' }}>R$ {(netCents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</div>
+                      </div>
+                    </div>
+
+                    {partnerBillingMsg && (
+                      <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#059669', marginBottom: '12px' }}>
+                        {partnerBillingMsg}
+                      </div>
+                    )}
+
+                    {partnerInvoices.length > 0 && (
+                      <div className="table-wrapper" style={{ borderRadius: '8px' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: 'var(--bg-surface-elevated)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-muted)', fontSize: '0.72rem', textTransform: 'uppercase' }}>
+                              <th style={{ padding: '10px 12px' }}>Mês Ref.</th>
+                              <th style={{ padding: '10px 12px' }}>Clientes</th>
+                              <th style={{ padding: '10px 12px' }}>Desconto</th>
+                              <th style={{ padding: '10px 12px' }}>Total Líquido</th>
+                              <th style={{ padding: '10px 12px' }}>Status</th>
+                              <th style={{ padding: '10px 12px' }}>Pagamento</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {partnerInvoices.map((inv) => (
+                              <tr key={inv.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                                <td style={{ padding: '10px 12px', fontWeight: 600 }}>{inv.reference_month}</td>
+                                <td style={{ padding: '10px 12px' }}>{inv.active_clients_count}</td>
+                                <td style={{ padding: '10px 12px', color: '#2563EB', fontWeight: 600 }}>{inv.discount_percent}%</td>
+                                <td style={{ padding: '10px 12px', color: '#059669', fontWeight: 700 }}>
+                                  R$ {(inv.net_cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                </td>
+                                <td style={{ padding: '10px 12px' }}>{inv.status}</td>
+                                <td style={{ padding: '10px 12px' }}>
+                                  {inv.invoice_url ? (
+                                    <a href={inv.invoice_url} target="_blank" rel="noopener noreferrer" style={{ color: '#2563EB', fontWeight: 600 }}>
+                                      Pagar / Ver Fatura
+                                    </a>
+                                  ) : (
+                                    '—'
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Identidade Visual White Label (Marca & Domínio do Parceiro) */}
               <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '12px', border: '1px solid var(--border-subtle)', padding: '20px' }}>

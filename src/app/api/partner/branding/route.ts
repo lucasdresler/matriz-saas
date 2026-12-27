@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { syncPartnerTraefikRoute } from '@/lib/traefik-routes';
 import {
   assertSessionAndOrganization,
   authErrorResponse,
@@ -90,8 +91,10 @@ export async function POST(req: NextRequest) {
     );
 
     const row = upsertRes.rows[0];
+    const routeStatus = await syncPartnerTraefikRoute(org.organizationId, row.custom_domain || '');
     return NextResponse.json({
       success: true,
+      traefikSynced: routeStatus.synced,
       branding: {
         brandName: row.brand_name,
         brandSubtitle: row.brand_subtitle,

@@ -88,7 +88,8 @@ export async function proxy(req: NextRequest) {
     pathname.startsWith('/plans') ||
     pathname.startsWith('/trial-expired') ||
     pathname.startsWith('/api/checkout') ||
-    pathname.startsWith('/api/auth') // Rotas de login/logout
+    pathname.startsWith('/api/auth') || // Rotas de login/logout
+    pathname === '/api/partner/register' // Cadastro White Label assinado via HMAC
   ) {
     return NextResponse.next();
   }

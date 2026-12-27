@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { query } from '@/lib/db';
-import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth';
+import { query, withTransaction } from '@/lib/db';
+import { generateTemporaryPassword, hashPassword, SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth';
 import { ensureAgendaTables } from '@/lib/agenda-db';
 
 function getModules(category: string | null, slug: string, plan?: string | null, enabledModules?: string[] | null) {
@@ -256,10 +256,21 @@ export async function POST(request: NextRequest) {
     const name = String(body.name || '').trim();
     const plan = String(body.plan || 'Pro').trim() || 'Pro';
     const category = String(body.category || 'Combo').trim() || 'Combo';
+    const clientEmail = String(body.clientEmail || '').trim().toLowerCase();
+    const clientName = String(body.clientName || name).trim();
     const monthlyPrice = Number(body.monthlyPrice || 0);
     const monthlyPriceCents = Number.isFinite(monthlyPrice) && monthlyPrice >= 0 ? Math.round(monthlyPrice * 100) : 0;
     if (!name) {
       return NextResponse.json({ error: 'Nome da empresa é obrigatório.' }, { status: 400 });
+    }
+    if (clientEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) {
+      return NextResponse.json({ error: 'E-mail de acesso do cliente inválido.' }, { status: 400 });
+    }
+    if (clientEmail) {
+      const existing = await query(`SELECT id FROM auth.users WHERE LOWER(email) = $1 LIMIT 1;`, [clientEmail]);
+      if (existing.rows.length > 0) {
+        return NextResponse.json({ error: 'Já existe um usuário cadastrado com este e-mail.' }, { status: 409 });
+      }
     }
 
     const baseSlug = name
@@ -271,12 +282,18 @@ export async function POST(request: NextRequest) {
     const slug = `${baseSlug}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     let parentPartnerId: string | null = null;
+    let customDomain = '';
     if (role === 'agency_admin') {
       const parentRes = await query(
-        `SELECT organization_id FROM public.organization_members WHERE user_id = $1 ORDER BY created_at ASC LIMIT 1;`,
+        `SELECT om.organization_id, pb.custom_domain
+         FROM public.organization_members om
+         LEFT JOIN public.partner_branding pb ON pb.organization_id = om.organization_id
+         WHERE om.user_id = $1
+         ORDER BY om.created_at ASC LIMIT 1;`,
         [user.userId]
       );
       parentPartnerId = parentRes.rows[0]?.organization_id || null;
+      customDomain = String(parentRes.rows[0]?.custom_domain || '').trim();
       if (!parentPartnerId) {
         return NextResponse.json({ error: 'Workspace principal do parceiro não encontrado.' }, { status: 403 });
       }
@@ -284,18 +301,42 @@ export async function POST(request: NextRequest) {
       parentPartnerId = String(body.parentPartnerId);
     }
 
-    const insertRes = await query(
-      `INSERT INTO public.organizations (
-         name, slug, category, plan, whatsapp_phone, whatsapp_status, ai_active,
-         enabled_modules, parent_partner_id, monthly_price_cents
-       ) VALUES ($1, $2, $3, $4, '', 'disconnected', true, $5::jsonb, $6::uuid, $7)
-       RETURNING id, name, slug, category, plan, created_at, parent_partner_id, monthly_price_cents;`,
-      [name, slug, category, plan, JSON.stringify(['combo']), parentPartnerId, monthlyPriceCents]
-    );
+    let temporaryPassword = '';
+    const row = await withTransaction(async (tx) => {
+      const insertRes = await tx.query(
+        `INSERT INTO public.organizations (
+           name, slug, category, plan, whatsapp_phone, whatsapp_status, ai_active,
+           enabled_modules, parent_partner_id, monthly_price_cents
+         ) VALUES ($1, $2, $3, $4, '', 'disconnected', true, $5::jsonb, $6::uuid, $7)
+         RETURNING id, name, slug, category, plan, created_at, parent_partner_id, monthly_price_cents;`,
+        [name, slug, category, plan, JSON.stringify(['combo']), parentPartnerId, monthlyPriceCents]
+      );
+      const createdOrg = insertRes.rows[0];
 
-    const row = insertRes.rows[0];
+      if (clientEmail) {
+        temporaryPassword = generateTemporaryPassword();
+        const passwordHash = hashPassword(temporaryPassword);
+        const uRes = await tx.query(
+          `INSERT INTO auth.users (email, name, password_hash, role, must_change_password)
+           VALUES ($1, $2, $3, 'member', true)
+           RETURNING id;`,
+          [clientEmail, clientName || name, passwordHash]
+        );
+        await tx.query(
+          `INSERT INTO public.organization_members (organization_id, user_id, role)
+           VALUES ($1::uuid, $2::uuid, 'owner');`,
+          [createdOrg.id, uRes.rows[0].id]
+        );
+      }
+      return createdOrg;
+    });
+
+    const loginBase = customDomain ? `https://${customDomain}` : 'https://hub.agillex.com.br';
     return NextResponse.json({
       success: true,
+      clientCredentials: clientEmail
+        ? { email: clientEmail, temporaryPassword, loginUrl: `${loginBase}/login` }
+        : null,
       organization: {
         id: row.id,
         name: row.name,
