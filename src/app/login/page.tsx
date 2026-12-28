@@ -44,6 +44,16 @@ function LoginForm() {
     }
   };
 
+  const [wlBrand, setWlBrand] = useState<{ brandName: string; brandSubtitle?: string } | null>(null);
+  React.useEffect(() => {
+    fetch('/api/partner/branding/resolve')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.found && d?.branding) setWlBrand(d.branding);
+      })
+      .catch(() => {});
+  }, []);
+
   return (
     <div
       style={{
@@ -116,7 +126,7 @@ function LoginForm() {
               marginBottom: '10px',
             }}
           >
-            AllLogic Online • Agillex Hub
+            {wlBrand ? `${wlBrand.brandName} • ${wlBrand.brandSubtitle || 'Plataforma Operacional'}` : 'AllLogic Online • Agillex Hub'}
           </div>
 
           <h1
@@ -359,9 +369,9 @@ function LoginForm() {
         </div>
       </div>
 
-      {/* Assinatura AllLogic */}
+      {/* Assinatura */}
       <div style={{ marginTop: '24px', fontSize: '0.78rem', color: '#64748B', textAlign: 'center' }}>
-        AllLogic Online • Tecnologia que trabalha para as pessoas.
+        {wlBrand ? `${wlBrand.brandName} • Plataforma Corporativa` : 'AllLogic Online • Tecnologia que trabalha para as pessoas.'}
       </div>
     </div>
   );

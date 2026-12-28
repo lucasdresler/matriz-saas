@@ -1492,6 +1492,33 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
     (currentUser?.role === 'super_admin' && currentOrg.slug === 'alllogic') ||
     currentUser?.role === 'agency_admin';
 
+  const isSubClient = Boolean(currentOrg.parentPartnerId);
+  const isWhiteLabelAccount = isSubClient || currentUser?.role === 'agency_admin';
+  const effectiveBrandName =
+    currentOrg.branding?.brandName && currentOrg.branding.brandName !== 'Agillex'
+      ? currentOrg.branding.brandName
+      : currentOrg.name;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (isWhiteLabelAccount) {
+      document.title = `${effectiveBrandName} | Painel Operacional`;
+      window.dispatchEvent(
+        new CustomEvent('alllogic-wl-branding', {
+          detail: {
+            brandName: effectiveBrandName,
+            brandSubtitle: currentOrg.branding?.brandSubtitle || 'Plataforma Operacional',
+            logoUrl: currentOrg.branding?.logoUrl || '',
+            primaryColor: currentOrg.branding?.primaryColor || '#1F6FFF',
+          },
+        })
+      );
+    } else {
+      document.title = 'Agillex Hub | Engenharia de Soluções Digitais & Atendimento IA';
+      window.dispatchEvent(new CustomEvent('alllogic-wl-branding', { detail: null }));
+    }
+  }, [isWhiteLabelAccount, effectiveBrandName, currentOrg.branding?.brandSubtitle, currentOrg.branding?.logoUrl, currentOrg.branding?.primaryColor]);
+
   const managedOrgs =
     currentUser?.role === 'super_admin'
       ? organizations.filter((o) => o.slug !== 'alllogic')
@@ -1796,7 +1823,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <Calendar size={17} />
-                  <span style={{ fontSize: '0.86rem' }}>Agillex Agenda</span>
+                  <span style={{ fontSize: '0.86rem' }}>{isWhiteLabelAccount ? 'Agenda' : 'Agillex Agenda'}</span>
                 </div>
                 <span style={{ fontSize: '0.72rem', background: 'rgba(59, 130, 246, 0.2)', color: '#93C5FD', padding: '1px 6px', borderRadius: '99px', fontWeight: 600 }}>
                   {orgAppointments.length}
@@ -1821,7 +1848,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <MessageSquare size={17} />
-                  <span style={{ fontSize: '0.86rem' }}>Agillex Atende</span>
+                  <span style={{ fontSize: '0.86rem' }}>{isWhiteLabelAccount ? 'Atendimento IA' : 'Agillex Atende'}</span>
                 </div>
                 <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: '#10B981' }} />
               </button>
@@ -1844,7 +1871,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <Kanban size={17} />
-                  <span style={{ fontSize: '0.86rem' }}>Agillex Hub</span>
+                  <span style={{ fontSize: '0.86rem' }}>{isWhiteLabelAccount ? 'Funil CRM' : 'Agillex Hub'}</span>
                 </div>
                 <span style={{ fontSize: '0.72rem', background: 'rgba(31, 111, 255, 0.2)', color: '#93C5FD', padding: '1px 6px', borderRadius: '99px', fontWeight: 600 }}>
                   {orgLeads.length}
@@ -1868,7 +1895,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 }}
               >
                 <Receipt size={17} />
-                <span style={{ fontSize: '0.86rem' }}>Agillex Cobrança</span>
+                <span style={{ fontSize: '0.86rem' }}>{isWhiteLabelAccount ? 'Cobrança' : 'Agillex Cobrança'}</span>
               </button>
             )}
 
@@ -1888,7 +1915,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 }}
               >
                 <Star size={17} />
-                <span style={{ fontSize: '0.86rem' }}>Agillex Reputação</span>
+                <span style={{ fontSize: '0.86rem' }}>{isWhiteLabelAccount ? 'Reputação' : 'Agillex Reputação'}</span>
               </button>
             )}
 
@@ -1908,7 +1935,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 }}
               >
                 <FolderOpen size={17} />
-                <span style={{ fontSize: '0.86rem' }}>Agillex GED</span>
+                <span style={{ fontSize: '0.86rem' }}>{isWhiteLabelAccount ? 'Documentos GED' : 'Agillex GED'}</span>
               </button>
             )}
           </div>
@@ -1942,6 +1969,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
 
           {/* GRUPO 3: CONTA & PLANO */}
           <div style={{ marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {!isSubClient && (
             <button
               onClick={() => {
                 setMobileSidebarOpen(false);
@@ -1965,8 +1993,9 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               <Sparkles size={15} color="#00F5D4" />
               <span>Experimentar Módulos</span>
             </button>
+            )}
 
-            {currentOrg.slug !== 'alllogic' && (
+            {currentOrg.slug !== 'alllogic' && !isSubClient && (
               <a
                 href="/plans?upgrade=true"
                 style={{
@@ -2108,15 +2137,15 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
             <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <h1 className="topbar-title" style={{ fontSize: '1.15rem', fontWeight: 700, color: '#fff', letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>
                 {activeTab === 'overview' && 'Visão Geral'}
-                {activeTab === 'kanban' && 'Agillex Hub — Funil CRM'}
-                {activeTab === 'livechat' && 'Agillex Atende — Live Chat WhatsApp'}
-                {activeTab === 'agenda' && 'Agillex Agenda'}
+                {activeTab === 'kanban' && (isWhiteLabelAccount ? 'Funil CRM' : 'Agillex Hub — Funil CRM')}
+                {activeTab === 'livechat' && (isWhiteLabelAccount ? 'Atendimento IA — Live Chat WhatsApp' : 'Agillex Atende — Live Chat WhatsApp')}
+                {activeTab === 'agenda' && (isWhiteLabelAccount ? 'Agenda' : 'Agillex Agenda')}
                 {activeTab === 'ai_brain' && 'Cérebro IA & RAG'}
                 {activeTab === 'whatsapp' && 'Conexão WhatsApp'}
                 {activeTab === 'saas' && 'Painel SaaS & MRR'}
-                {activeTab === 'cobranca' && 'Agillex Cobrança Inteligente'}
-                {activeTab === 'reputacao' && 'Agillex Reputação — Acelerador Google 5★'}
-                {activeTab === 'ged' && 'Agillex GED — Gestão Eletrônica de Documentos'}
+                {activeTab === 'cobranca' && (isWhiteLabelAccount ? 'Cobrança Inteligente' : 'Agillex Cobrança Inteligente')}
+                {activeTab === 'reputacao' && (isWhiteLabelAccount ? 'Reputação — Google 5★' : 'Agillex Reputação — Acelerador Google 5★')}
+                {activeTab === 'ged' && (isWhiteLabelAccount ? 'Gestão Eletrônica de Documentos' : 'Agillex GED — Gestão Eletrônica de Documentos')}
               </h1>
               <div className="desktop-only" style={{ display: 'flex', alignItems: 'center', gap: '8px', borderLeft: '1px solid var(--border-subtle)', paddingLeft: '10px' }}>
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
@@ -3871,10 +3900,10 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 </table>
               </div>
 
-              {/* Faturamento Atacado do Parceiro (Asaas · 22% / 30% OFF) */}
+              {/* Faturamento Atacado do Parceiro (Asaas · 20% / 25% / 30% OFF) */}
               {(() => {
                 const count = managedOrgs.length;
-                const discountPct = count >= 10 ? 30 : 22;
+                const discountPct = count >= 20 ? 30 : count >= 10 ? 25 : 20;
                 const grossCents = managedOrgs.reduce((acc, o) => acc + (o.monthlyPriceCents || 0), 0);
                 const discountCents = Math.round(grossCents * (discountPct / 100));
                 const netCents = Math.max(0, grossCents - discountCents);
@@ -3886,7 +3915,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                           Faturamento Atacado do Parceiro (Asaas)
                         </h3>
                         <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                          Desconto automático aplicado conforme sua carteira: <strong>22% OFF</strong> (1–9 clientes) ou <strong>30% OFF</strong> (10+ clientes).
+                          Desconto automático aplicado conforme sua carteira: <strong>20% OFF</strong> (1–9 clientes), <strong>25% OFF</strong> (10–19 clientes) ou <strong>30% OFF</strong> (20+ clientes).
                         </p>
                       </div>
                       <button
@@ -7221,7 +7250,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                     Configurações do Workspace
                   </h3>
                   <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                    {currentOrg.name} · AllLogic Online
+                    {currentOrg.name} · {isWhiteLabelAccount ? effectiveBrandName : 'AllLogic Online'}
                   </div>
                 </div>
               </div>
@@ -7361,6 +7390,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 </div>
               </>
             )}
+            {!isSubClient && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
               <a
                 href="https://hub.agillex.com.br/checkout?modulo=combo"
@@ -7388,6 +7418,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                 <ExternalLink size={14} style={{ color: '#059669' }} />
               </a>
             </div>
+            )}
 
             {/* Segurança & Alteração de Senha */}
             <div

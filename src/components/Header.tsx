@@ -8,13 +8,33 @@ export default function Header() {
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [productsOpen, setProductsOpen] = useState(false);
+  const [wlBranding, setWlBranding] = useState<{
+    brandName: string;
+    brandSubtitle?: string;
+    logoUrl?: string;
+    primaryColor?: string;
+  } | null>(null);
 
   useEffect(() => {
     const handleScroll = () => {
       setScrolled(window.scrollY > 20);
     };
+    const handleWlEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail;
+      setWlBranding(detail || null);
+    };
     window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
+    window.addEventListener('alllogic-wl-branding', handleWlEvent);
+    fetch('/api/partner/branding/resolve')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.found && d?.branding) setWlBranding(d.branding);
+      })
+      .catch(() => {});
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('alllogic-wl-branding', handleWlEvent);
+    };
   }, []);
 
   const products = [
@@ -52,7 +72,7 @@ export default function Header() {
       >
         {/* LOGO AGILLEX */}
         <Link
-          href="https://agillex.com.br/"
+          href={wlBranding ? '/' : 'https://agillex.com.br/'}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -66,58 +86,68 @@ export default function Header() {
               width: '44px',
               height: '44px',
               borderRadius: '12px',
-              background: 'linear-gradient(135deg, #1F6FFF 0%, #00F5D4 100%)',
+              background: wlBranding?.logoUrl
+                ? '#0F172A'
+                : `linear-gradient(135deg, ${wlBranding?.primaryColor || '#1F6FFF'} 0%, #00F5D4 100%)`,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               boxShadow: '0 0 22px rgba(0, 245, 212, 0.45)',
               flexShrink: 0,
+              overflow: 'hidden',
             }}
           >
-            <Bot size={24} color="#060B18" strokeWidth={2.4} />
+            {wlBranding?.logoUrl ? (
+              <img src={wlBranding.logoUrl} alt={wlBranding.brandName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            ) : (
+              <Bot size={24} color="#060B18" strokeWidth={2.4} />
+            )}
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span
                 style={{
-                  fontFamily: "'Orbitron', 'Inter', sans-serif",
-                  fontSize: '1.55rem',
+                  fontFamily: wlBranding ? "'Inter', sans-serif" : "'Orbitron', 'Inter', sans-serif",
+                  fontSize: '1.4rem',
                   fontWeight: 900,
-                  fontStyle: 'italic',
-                  letterSpacing: '0.04em',
+                  fontStyle: wlBranding ? 'normal' : 'italic',
+                  letterSpacing: '0.02em',
                   background: 'linear-gradient(95deg, #FFFFFF 20%, #00F5D4 100%)',
                   WebkitBackgroundClip: 'text',
                   WebkitTextFillColor: 'transparent',
                   filter: 'drop-shadow(0 0 12px rgba(0, 245, 212, 0.45))',
-                  transform: 'skewX(-6deg)',
+                  transform: wlBranding ? 'none' : 'skewX(-6deg)',
                   display: 'inline-block',
                 }}
               >
-                AGILLEX
+                {wlBranding ? wlBranding.brandName : 'AGILLEX'}
               </span>
-              <span
-                style={{
-                  fontSize: '0.66rem',
-                  background: 'rgba(0, 245, 212, 0.15)',
-                  color: '#00F5D4',
-                  padding: '2px 8px',
-                  borderRadius: '4px',
-                  border: '1px solid rgba(0, 245, 212, 0.3)',
-                  fontWeight: 700,
-                  letterSpacing: '0.05em',
-                  textTransform: 'uppercase',
-                }}
-              >
-                ECOSSISTEMA
-              </span>
+              {!wlBranding && (
+                <span
+                  style={{
+                    fontSize: '0.66rem',
+                    background: 'rgba(0, 245, 212, 0.15)',
+                    color: '#00F5D4',
+                    padding: '2px 8px',
+                    borderRadius: '4px',
+                    border: '1px solid rgba(0, 245, 212, 0.3)',
+                    fontWeight: 700,
+                    letterSpacing: '0.05em',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  ECOSSISTEMA
+                </span>
+              )}
             </div>
             <div style={{ fontSize: '0.72rem', color: '#94A3B8', letterSpacing: '0.04em', marginTop: '1px' }}>
-              Por AllLogic Online
+              {wlBranding ? (wlBranding.brandSubtitle || 'Plataforma Operacional') : 'Por AllLogic Online'}
             </div>
           </div>
         </Link>
 
         {/* LINKS DESKTOP */}
+        {!wlBranding && (
         <div
           style={{
             display: 'none',
@@ -253,6 +283,7 @@ export default function Header() {
             Dúvidas
           </a>
         </div>
+        )}
 
         {/* BOTÃO MOBILE */}
         <button

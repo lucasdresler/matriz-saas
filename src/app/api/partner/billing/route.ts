@@ -18,7 +18,7 @@ async function computePartnerWholesaleSummary(partnerOrgId: string) {
   );
 
   const activeClientsCount = clientsRes.rows.length;
-  const discountPercent = activeClientsCount >= 10 ? 30 : 22;
+  const discountPercent = activeClientsCount >= 20 ? 30 : activeClientsCount >= 10 ? 25 : 20;
   const grossCents = clientsRes.rows.reduce(
     (acc: number, row: any) => acc + Number(row.monthly_price_cents || 0),
     0
