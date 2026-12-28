@@ -165,7 +165,7 @@ CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 COMMIT_MSG="${1:-fix(hub): separar ambientes e automatizar backup pre-deploy}"
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-  git add -A
+  git add -u
   git commit -m "$COMMIT_MSG"
 fi
 
