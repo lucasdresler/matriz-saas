@@ -66,6 +66,8 @@ vi.mock('@/lib/notifications', () => ({
   notificationService: {
     notifyNewHostingOrder: vi.fn().mockResolvedValue(undefined),
     notifyTrialWelcome: vi.fn().mockResolvedValue(true),
+    notifyDirectPurchaseCredentials: vi.fn().mockResolvedValue(true),
+    notifyNewInfraOrder: vi.fn().mockResolvedValue(undefined),
     notifyNewTrialLead: vi.fn().mockResolvedValue(undefined),
     notifyTrialModuleAdded: vi.fn().mockResolvedValue(undefined),
   },
@@ -112,7 +114,7 @@ import { notificationService } from '@/lib/notifications';
 import { verifyCheckoutStatusToken } from '@/lib/checkout-token';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { POST as checkoutPOST, OPTIONS as checkoutOPTIONS } from '@/app/api/checkout/route';
-import { GET as checkoutStatusGET } from '@/app/api/checkout/status/route';
+import { GET as checkoutStatusGET, OPTIONS as checkoutStatusOPTIONS } from '@/app/api/checkout/status/route';
 
 const mockAsaas = asaasService as unknown as Record<string, ReturnType<typeof vi.fn>>;
 const mockWhm = whmService as unknown as Record<string, ReturnType<typeof vi.fn>>;
@@ -159,6 +161,8 @@ async function startServer(): Promise<void> {
       webRes = await checkoutOPTIONS(webReq);
     } else if (url.pathname === '/api/checkout/status' && req.method === 'GET') {
       webRes = await checkoutStatusGET(webReq);
+    } else if (url.pathname === '/api/checkout/status' && req.method === 'OPTIONS') {
+      webRes = await checkoutStatusOPTIONS(webReq);
     } else {
       webRes = new Response('Not Found', { status: 404 });
     }
@@ -217,7 +221,7 @@ const DOMAIN = 'exemplo.com.br';
 const EMAIL = 'cliente@teste.com.br';
 const NAME = 'Cliente Teste';
 const PHONE = '11999999999';
-const CPF = '12345678901';
+const CPF = '52998224725';
 
 const baseCheckoutBody = {
   name: NAME,
@@ -760,6 +764,16 @@ describe('Checkout HTTP — PIX', () => {
   });
 
   it('PIX sem domínio de hospedagem (plano não-hospedagem) não registra intenção de provisionamento', async () => {
+    mockDbTx.mockImplementation(async (work) => {
+      const mockClient = {
+        query: vi.fn()
+          .mockResolvedValueOnce({ rows: [{ user_id: 'u_pro', org_id: 'org_pro' }], rowCount: 1 })
+          .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+          .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+          .mockResolvedValueOnce({ rows: [{ id: 'intent_pro_1' }], rowCount: 1 }),
+      };
+      return work(mockClient);
+    });
     mockAsaas.createOrUpdateCustomer.mockResolvedValue({ id: 'cus_1' });
     mockAsaas.createPayment.mockResolvedValue({
       id: 'pay_2',
@@ -990,6 +1004,7 @@ describe('Checkout HTTP — Trial (isTrial)', () => {
         name: NAME,
         email: EMAIL,
         phone: PHONE,
+        cpfCnpj: CPF,
         companyName: 'Empresa Teste',
         planId: 'agenda_inicial',
         cycle: 'monthly',
@@ -1003,5 +1018,239 @@ describe('Checkout HTTP — Trial (isTrial)', () => {
     expect(body.plan).toBe('Agenda 1 Profissional');
     expect(mockDbTx).toHaveBeenCalledTimes(1);
     expect(mockNotify.notifyTrialWelcome).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejeita isTrial=true no backend para hospedagem, vps e dominio (400)', async () => {
+    for (const planId of ['hospedagem_profissional', 'vps-pro', 'dominio-com-br']) {
+      const { status, body } = await fetchJson<{ error: string }>('/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: NAME,
+          email: EMAIL,
+          phone: PHONE,
+          cpfCnpj: CPF,
+          planId,
+          cycle: 'monthly',
+          domain: DOMAIN,
+          isTrial: true,
+        }),
+      });
+      expect(status).toBe(400);
+      expect(body.error).toMatch(/não possui período de teste/i);
+    }
+  });
+});
+
+describe('Checkout HTTP — Hospedagem (Boleto/Débito), VPS, Domínio e anti-fraude Cartão', () => {
+  it('envia postalCode e addressNumber em creditCardHolderInfo no Cartão de Crédito', async () => {
+    mockAsaas.createOrUpdateCustomer.mockResolvedValue({ id: 'cus_cc' });
+    mockAsaas.createSubscription.mockResolvedValue({ id: 'sub_cc' });
+    mockHosting.resolveOrCreateCheckoutOrganization.mockResolvedValue({ id: 'org_cc', name: NAME, slug: 'cli' });
+    mockHosting.registerIntent.mockResolvedValue({
+      id: 'host_cc',
+      status: 'pending',
+      domain: DOMAIN,
+      organization_id: 'org_cc',
+      asaas_subscription_id: 'sub_cc',
+      username: null,
+      package: null,
+      server_ip: null,
+      cpanel_url: null,
+      last_error: null,
+      created_at: new Date(),
+      updated_at: new Date(),
+    });
+    mockWhm.createAccount.mockResolvedValue({
+      success: true,
+      domain: DOMAIN,
+      username: 'usercc',
+      password: 'p',
+      cpanelUrl: 'https://whm:2083',
+      serverIp: '1.2.3.4',
+      nameservers: [],
+      package: 'top_essencial',
+      message: 'ok',
+    });
+    mockHosting.markProvisioned.mockResolvedValue({ id: 'host_cc', status: 'active' });
+
+    const { status } = await fetchJson('/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...baseCheckoutBody,
+        postalCode: '01310-100',
+        addressNumber: '1578',
+        billingMethod: 'CREDIT_CARD',
+        creditCard: {
+          number: '4111111111111111',
+          holderName: 'Cliente Teste',
+          expiryMonth: '12',
+          expiryYear: '2030',
+          ccv: '123',
+        },
+      }),
+    });
+
+    expect(status).toBe(200);
+    expect(mockAsaas.createSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creditCardHolderInfo: expect.objectContaining({
+          postalCode: '01310-100',
+          addressNumber: '1578',
+        }),
+      })
+    );
+  });
+
+  it('registra intenção de hospedagem no checkout por BOLETO e DEBIT_CARD', async () => {
+    mockAsaas.createOrUpdateCustomer.mockResolvedValue({ id: 'cus_hb' });
+    mockAsaas.createPayment.mockResolvedValue({
+      id: 'pay_hb',
+      status: 'PENDING',
+      invoiceUrl: 'https://asaas.example/i/pay_hb',
+      bankSlipUrl: 'https://asaas.example/b/pay_hb',
+    });
+    mockHosting.resolveOrCreateCheckoutOrganization.mockResolvedValue({ id: 'org_hb', name: NAME, slug: 'cli' });
+    mockHosting.registerIntent.mockResolvedValue({ id: 'host_hb', status: 'pending' });
+
+    for (const billingMethod of ['BOLETO', 'DEBIT_CARD']) {
+      const { status, body } = await fetchJson<{ success: boolean; billingMethod: string }>('/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...baseCheckoutBody,
+          billingMethod,
+        }),
+      });
+      expect(status).toBe(200);
+      expect(body.success).toBe(true);
+      expect(body.billingMethod).toBe(billingMethod);
+    }
+
+    expect(mockHosting.registerIntent).toHaveBeenCalledTimes(2);
+  });
+
+  it('contratação de Domínio (.com.br) exige domínio, usa valor anual (59.90) e não cria workspace SaaS', async () => {
+    mockAsaas.createOrUpdateCustomer.mockResolvedValue({ id: 'cus_dom' });
+    mockAsaas.createPayment.mockResolvedValue({
+      id: 'pay_dom',
+      status: 'PENDING',
+      value: 59.9,
+    });
+    mockAsaas.getPixQrCode.mockResolvedValue({
+      encodedImage: 'data:image/png;base64,',
+      payload: '000201',
+      expirationDate: '2026-12-30T10:00:00Z',
+    });
+
+    const missingDomain = await fetchJson<{ error: string }>('/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: NAME,
+        email: EMAIL,
+        phone: PHONE,
+        cpfCnpj: CPF,
+        planId: 'dominio-com-br',
+        cycle: 'monthly',
+        billingMethod: 'PIX',
+      }),
+    });
+    expect(missingDomain.status).toBe(400);
+
+    const ok = await fetchJson<{ success: boolean; amount: number; domain?: string }>('/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: NAME,
+        email: EMAIL,
+        phone: PHONE,
+        cpfCnpj: CPF,
+        planId: 'dominio-com-br',
+        cycle: 'monthly',
+        domain: 'minhaempresa.com.br',
+        billingMethod: 'PIX',
+      }),
+    });
+
+    expect(ok.status).toBe(200);
+    expect(ok.body.amount).toBe(59.9);
+    expect(ok.body.domain).toBe('minhaempresa.com.br');
+    expect(mockDbTx).not.toHaveBeenCalled();
+    expect(mockAsaas.createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        value: 59.9,
+        externalReference: 'domain:dominio-com-br:minhaempresa.com.br',
+      })
+    );
+  });
+
+  it('contratação de VPS por Cartão notifica infraestrutura sem criar workspace SaaS', async () => {
+    mockAsaas.createOrUpdateCustomer.mockResolvedValue({ id: 'cus_vps' });
+    mockAsaas.createSubscription.mockResolvedValue({ id: 'sub_vps' });
+
+    const { status, body } = await fetchJson<{ success: boolean; message: string }>('/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: NAME,
+        email: EMAIL,
+        phone: PHONE,
+        cpfCnpj: CPF,
+        planId: 'vps-pro',
+        cycle: 'monthly',
+        billingMethod: 'CREDIT_CARD',
+        creditCard: {
+          number: '4111111111111111',
+          holderName: 'Cliente Teste',
+          expiryMonth: '12',
+          expiryYear: '2030',
+          ccv: '123',
+        },
+      }),
+    });
+
+    expect(status).toBe(200);
+    expect(body.success).toBe(true);
+    expect(body.message).toMatch(/servidor VPS/i);
+    expect(mockDbTx).not.toHaveBeenCalled();
+    expect((mockNotify as any).notifyNewInfraOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'vps', planName: 'VPS Pro' })
+    );
+  });
+
+  it('permite CORS da AllLogic Online (https://alllogiconline.com.br) em /api/checkout e /api/checkout/status e bloqueia origem desconhecida', async () => {
+    const allowedRes = await fetch(`${baseUrl}/api/checkout`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://alllogiconline.com.br' },
+    });
+    expect(allowedRes.status).toBe(204);
+    expect(allowedRes.headers.get('access-control-allow-origin')).toBe('https://alllogiconline.com.br');
+
+    const statusOptionsRes = await fetch(`${baseUrl}/api/checkout/status`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://alllogiconline.com.br' },
+    });
+    expect(statusOptionsRes.status).toBe(204);
+    expect(statusOptionsRes.headers.get('access-control-allow-origin')).toBe('https://alllogiconline.com.br');
+
+    mockAsaas.getPayment.mockResolvedValue({
+      id: 'pay_cors',
+      status: 'PENDING',
+      value: 59.9,
+    });
+    const statusGetRes = await fetch(`${baseUrl}/api/checkout/status?paymentId=pay_cors`, {
+      method: 'GET',
+      headers: { Origin: 'https://alllogiconline.com.br' },
+    });
+    expect(statusGetRes.status).toBe(200);
+    expect(statusGetRes.headers.get('access-control-allow-origin')).toBe('https://alllogiconline.com.br');
+
+    const deniedRes = await fetch(`${baseUrl}/api/checkout/status`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example.com' },
+    });
+    expect(deniedRes.status).toBe(403);
   });
 });

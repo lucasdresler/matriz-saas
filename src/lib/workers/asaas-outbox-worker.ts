@@ -119,6 +119,8 @@ type OutboxPayload = {
   domain?: string;
   contactemail?: string;
   planId?: string;
+  kind?: 'vps' | 'dominio';
+  billingMethod?: string;
   externalReference?: string;
   subscriptionId?: string | null;
   customerId?: string;
@@ -201,6 +203,51 @@ async function executeEffect(row: { effect_type: string; payload: OutboxPayload 
         serverIp: whmResult.serverIp,
         cpanelUrl: whmResult.cpanelUrl,
       });
+
+      if (!whmResult.alreadyExists && payload?.customerPhone) {
+        try {
+          const { notificationService } = await import('@/lib/notifications');
+          await notificationService.notifyNewHostingOrder({
+            customerName: payload?.customerName || 'Cliente AllLogic',
+            cpfCnpj: '',
+            email: payload?.contactemail || `contato@${domain}`,
+            phone: payload.customerPhone,
+            domain,
+            planName: payload?.planId || whmResult.package || 'Hospedagem AllLogic',
+            cycle: 'monthly',
+            amount: Number(payload?.value || 0),
+            billingMethod: payload?.billingMethod || 'PIX',
+            provisioning: whmResult,
+          });
+        } catch (notifyErr) {
+          console.warn('[asaas-outbox-worker] WHM provisionado, mas falhou notificacao WhatsApp:', notifyErr);
+        }
+      }
+      break;
+    }
+
+    case 'infra_order_notification': {
+      if (process.env.EVOLUTION_API_KEY) {
+        try {
+          const { notificationService } = await import('@/lib/notifications');
+          if (typeof notificationService.notifyNewInfraOrder === 'function') {
+            await notificationService.notifyNewInfraOrder({
+              kind: payload?.kind === 'dominio' ? 'dominio' : 'vps',
+              customerName: payload?.customerName || 'Cliente AllLogic',
+              cpfCnpj: '',
+              email: payload?.contactemail || 'Não informado',
+              phone: payload?.customerPhone || '',
+              planName: payload?.planId || payload?.description || 'Infraestrutura AllLogic',
+              cycle: payload?.description?.includes('Anual') ? 'yearly' : 'monthly',
+              amount: Number(payload?.value || 0),
+              billingMethod: payload?.billingMethod || 'PIX',
+              domain: payload?.domain,
+            });
+          }
+        } catch (notifyErr) {
+          console.warn('[asaas-outbox-worker] Falha ao notificar pedido de infraestrutura:', notifyErr);
+        }
+      }
       break;
     }
 

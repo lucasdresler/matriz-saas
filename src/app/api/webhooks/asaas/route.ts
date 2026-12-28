@@ -280,9 +280,38 @@ function buildOutboxEntries(input: {
               planId: resolvedPlanId,
               asaasReference: payment?.id,
               subscriptionId: payment?.subscription,
+              customerName,
+              customerPhone,
+              value: payment?.value || 0,
+              billingMethod: payment?.billingType || 'PIX',
             }
           );
         }
+      }
+
+      if (
+        (typeof externalReference === 'string' && (externalReference.startsWith('vps:') || externalReference.startsWith('domain:')))
+        || (payment?.description && (payment.description.includes('Servidor VPS AllLogic') || payment.description.includes('Registro de Domínio AllLogic')))
+      ) {
+        const refParts = typeof externalReference === 'string' ? externalReference.split(':') : [];
+        const kind = refParts[0] === 'domain' || payment?.description?.includes('Registro de Domínio AllLogic') ? 'dominio' : 'vps';
+        const refPlanId = refParts[1] || '';
+        const refDomain = refParts[2] && refParts[2] !== 'gerenciado' ? refParts[2] : undefined;
+        add(
+          'infra_order_notification',
+          `asaas:outbox:${eventId}:infra:${payment?.id || eventId}`,
+          {
+            kind,
+            planId: refPlanId,
+            domain: refDomain,
+            customerName,
+            customerPhone,
+            contactemail: payment?.clientEmail || '',
+            value: payment?.value || 0,
+            description: payment?.description || 'Infraestrutura AllLogic',
+            billingMethod: payment?.billingType || 'PIX',
+          }
+        );
       }
       break;
     }

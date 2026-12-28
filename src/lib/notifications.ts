@@ -160,6 +160,92 @@ Caso precise de qualquer orientação ou queira tirar dúvidas com nossa equipe 
   }
 
   /**
+   * Envia os dados iniciais de acesso após contratação direta (sem trial)
+   */
+  async notifyDirectPurchaseCredentials(data: {
+    customerName: string;
+    phone: string;
+    email: string;
+    planName: string;
+    tempPassword: string;
+  }): Promise<boolean> {
+    const cleanPhone = data.phone.replace(/\D/g, '');
+    const message = `Olá, *${data.customerName}*! Recebemos seu pedido do plano *${data.planName}* na AllLogic Online! 🚀
+
+Assim que o pagamento for confirmado, seu acesso ao painel será liberado automaticamente.
+
+🔑 *Seus Dados de Acesso ao Painel:*
+• *Acesso:* https://hub.agillex.com.br
+• *E-mail:* ${data.email}
+• *Senha Provisória:* ${data.tempPassword}
+
+Por segurança, altere sua senha no primeiro acesso.`;
+
+    try {
+      if (cleanPhone.length >= 10) {
+        return await this.sendWhatsAppText(cleanPhone, message);
+      }
+    } catch (err: any) {
+      console.warn('[NotificationService] Falha ao enviar credenciais de compra direta:', err.message);
+    }
+
+    return false;
+  }
+
+  /**
+   * Notifica a equipe operacional e o cliente sobre pedido de VPS ou Domínio confirmado
+   */
+  async notifyNewInfraOrder(data: {
+    kind: 'vps' | 'dominio';
+    customerName: string;
+    companyName?: string;
+    cpfCnpj: string;
+    email: string;
+    phone: string;
+    planName: string;
+    cycle: string;
+    amount: number;
+    billingMethod: string;
+    domain?: string;
+  }): Promise<void> {
+    const amountFormatted = `R$ ${data.amount.toFixed(2).replace('.', ',')}`;
+    const kindLabel = data.kind === 'vps' ? 'SERVIDOR VPS / CLOUD' : 'REGISTRO DE DOMÍNIO';
+    const adminMessage = `🔔 *NOVO PEDIDO DE ${kindLabel} CONFIRMADO*
+
+📦 *Plano:* ${data.planName} (${data.cycle === 'yearly' ? 'Anual' : 'Mensal'})
+💰 *Valor:* ${amountFormatted} (${data.billingMethod})${data.domain ? `\n🌐 *Domínio:* ${data.domain}` : ''}
+
+👤 *Titular:*
+• *Empresa:* ${data.companyName || data.customerName}
+• *Responsável:* ${data.customerName}
+• *CPF / CNPJ:* ${data.cpfCnpj || 'Consultar Asaas'}
+• *WhatsApp:* ${data.phone || 'Não informado'}
+• *E-mail:* ${data.email}
+
+👉 *Ação Operacional:* Executar implantação assistida e enviar dados técnicos ao cliente.`;
+
+    if (this.adminPhone) {
+      try {
+        await this.sendWhatsAppText(this.adminPhone, adminMessage);
+      } catch (e: any) {
+        console.warn('[NotificationService] Falha ao enviar alerta operacional de infra:', e?.message);
+      }
+    }
+
+    const cleanClientPhone = data.phone.replace(/\D/g, '');
+    if (cleanClientPhone.length >= 10) {
+      const clientMessage = data.kind === 'dominio'
+        ? `Olá, *${data.customerName}*! Seu pedido de registro do domínio *${data.domain || ''}* (${data.planName}) foi confirmado na *AllLogic Online*. 🚀\n\nNossa equipe técnica já iniciou o registro oficial sob seu CPF/CNPJ e configuração de DNS. Assim que propagado, enviaremos a confirmação por aqui!`
+        : `Olá, *${data.customerName}*! Sua contratação do servidor *${data.planName}* foi confirmada na *AllLogic Online*. 🚀\n\nNossa equipe de engenharia já iniciou o provisionamento da infraestrutura e enviará as credenciais de acesso em instantes.`;
+      try {
+        await this.sendWhatsAppText(cleanClientPhone, clientMessage);
+      } catch (e: any) {
+        console.warn('[NotificationService] Falha ao notificar cliente sobre pedido de infra:', e?.message);
+      }
+    }
+  }
+
+  /**
    * Notifica o cliente via WhatsApp sobre novo módulo ativado durante o período de teste
    */
   async notifyTrialModuleAdded(data: {

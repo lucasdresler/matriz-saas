@@ -351,7 +351,6 @@ export class WhmService {
       throw new Error('Falha no provisionamento da hospedagem: domínio não informado.');
     }
 
-    const pkg = this.resolvePackage(input.planId);
     const nameservers = ['ns1.alllogiconline.com.br', 'ns2.alllogiconline.com.br'];
     const serverIp = this.host;
     const cpanelUrl = `https://${this.host}:2083`;
@@ -360,9 +359,10 @@ export class WhmService {
       const existing = await this.getAccountByDomain(domain);
       if (existing) {
         console.log(`[WhmService] Conta cPanel já existente no WHM para ${domain}: ${existing.username} (retorno idempotente)`);
-        return this.buildExistingAccountResult(existing, pkg);
+        return this.buildExistingAccountResult(existing, this.resolvePackage(input.planId));
       }
 
+      const pkg = this.resolvePackage(input.planId);
       const username = input.username || this.generateUsername(domain, input.customerName);
       const password = input.password || this.generateSecurePassword();
 

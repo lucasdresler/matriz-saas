@@ -522,4 +522,27 @@ describe('webhooks/asaas — contrato, segurança e isolamento (18B.2.17.5)', ()
     expect(corpo).not.toContain('sub-1');
     expect(corpo).toContain('"received":true');
   });
+
+  it('pagamento de VPS/Domínio enfileira infra_order_notification com idempotency_key estável', async () => {
+    buildClient(1, 'received');
+    const domainPayload = {
+      id: 'evt-domain-1',
+      event: 'PAYMENT_RECEIVED',
+      payment: {
+        id: 'pay-dom-1',
+        value: 59.9,
+        description: 'Registro de Domínio AllLogic - Registro de Domínio .com.br (Anual) - Domínio: lojaexemplo.com.br',
+        externalReference: 'domain:dominio-com-br:lojaexemplo.com.br',
+        clientEmail: 'cli@lojaexemplo.com.br',
+      },
+    };
+    const res = await POST(makeRequest({ 'asaas-access-token': process.env.ASAAS_WEBHOOK_TOKEN! }, domainPayload));
+    expect(res.status).toBe(200);
+    const entries = mockInsertOutboxEntries.mock.calls[0][1];
+    const infra = entries.find((e: any) => e.effect_type === 'infra_order_notification');
+    expect(infra).toBeDefined();
+    expect(infra.idempotency_key).toBe('asaas:outbox:evt-domain-1:infra:pay-dom-1');
+    expect(infra.payload.kind).toBe('dominio');
+    expect(infra.payload.domain).toBe('lojaexemplo.com.br');
+  });
 });

@@ -469,6 +469,56 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
     ],
   },
 
+  // --- Registro de Domínios ---
+  'dominio-com-br': {
+    id: 'dominio-com-br',
+    name: 'Registro de Domínio .com.br',
+    module: 'dominio',
+    badge: 'Registro Oficial',
+    tagline: 'Registro oficial nacional (.com.br) sob seu CPF/CNPJ com gestão técnica de DNS inclusa.',
+    priceMonthly: 59.90,
+    priceYearlyMonthly: 4.99,
+    annualTotal: 59.90,
+    features: [
+      'Registro anual oficial no Registro.br sob seu CPF/CNPJ',
+      'Gestão técnica completa de zona DNS pela AllLogic Online',
+      'Apontamento configurado para sua hospedagem ou VPS',
+      'Renovação assistida com aviso prévio no WhatsApp',
+    ],
+  },
+  'dominio-net-br': {
+    id: 'dominio-net-br',
+    name: 'Registro de Domínio .net.br',
+    module: 'dominio',
+    badge: 'Registro Nacional',
+    tagline: 'Registro anual nacional (.net.br) sob seu CPF/CNPJ com gestão técnica de DNS inclusa.',
+    priceMonthly: 59.90,
+    priceYearlyMonthly: 4.99,
+    annualTotal: 59.90,
+    features: [
+      'Registro anual oficial no Registro.br sob seu CPF/CNPJ',
+      'Gestão técnica completa de zona DNS pela AllLogic Online',
+      'Apontamento configurado para sua hospedagem ou VPS',
+      'Renovação assistida com aviso prévio no WhatsApp',
+    ],
+  },
+  'dominio-com': {
+    id: 'dominio-com',
+    name: 'Registro de Domínio .com',
+    module: 'dominio',
+    badge: 'Internacional',
+    tagline: 'Registro anual internacional (.com) com gestão completa de DNS pela AllLogic Online.',
+    priceMonthly: 89.90,
+    priceYearlyMonthly: 7.49,
+    annualTotal: 89.90,
+    features: [
+      'Registro anual internacional (.com) sob titularidade do cliente',
+      'Gestão técnica completa de zona DNS pela AllLogic Online',
+      'Apontamento configurado para sua hospedagem ou VPS',
+      'Renovação assistida com aviso prévio no WhatsApp',
+    ],
+  },
+
   // --- Agillex Cobrança ---
   'cobranca-start': {
     id: 'cobranca-start',
@@ -629,6 +679,9 @@ export const SAAS_PLANS: Record<string, PlanConfig> = {
 };
 
 export function getPlanPrice(plan: PlanConfig, cycle: BillingCycle): number {
+  if (plan.module === 'dominio') {
+    return plan.annualTotal;
+  }
   return cycle === 'yearly' ? plan.annualTotal : plan.priceMonthly;
 }
 

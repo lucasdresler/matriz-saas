@@ -11,13 +11,45 @@ type SafeProvisioning = Omit<WhmAccountResult, 'rawResponse'>;
 
 const PAYMENT_ID_REGEX = /^[a-zA-Z0-9_-]{4,100}$/;
 
+const CHECKOUT_STATUS_CORS_ORIGINS = new Set([
+  'https://agillex.com.br',
+  'https://www.agillex.com.br',
+  'https://alllogiconline.com.br',
+  'https://www.alllogiconline.com.br',
+]);
+
+function withStatusCors(response: NextResponse, request: Request): NextResponse {
+  const origin = request.headers.get('origin');
+  if (origin && CHECKOUT_STATUS_CORS_ORIGINS.has(origin)) {
+    response.headers.set('Access-Control-Allow-Origin', origin);
+    response.headers.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    response.headers.set('Access-Control-Allow-Headers', 'Content-Type');
+    response.headers.set('Access-Control-Max-Age', '600');
+    response.headers.append('Vary', 'Origin');
+  }
+  return response;
+}
+
+function statusJson(request: Request, body: unknown, init?: ResponseInit): NextResponse {
+  return withStatusCors(NextResponse.json(body, init), request);
+}
+
+export async function OPTIONS(request: Request) {
+  const origin = request.headers.get('origin');
+  if (origin && !CHECKOUT_STATUS_CORS_ORIGINS.has(origin)) {
+    return new NextResponse(null, { status: 403 });
+  }
+  return withStatusCors(new NextResponse(null, { status: 204 }), request);
+}
+
 export async function GET(request: Request) {
   try {
     const hasIpHeader = Boolean(request.headers?.get?.('x-forwarded-for') || request.headers?.get?.('x-real-ip'));
     if (hasIpHeader) {
       const rl = checkRateLimit(`checkout-status:${getClientIp(request.headers)}`, 120, 5 * 60 * 1000);
       if (!rl.allowed) {
-        return NextResponse.json(
+        return statusJson(
+          request,
           { error: 'Muitas consultas de status. Aguarde alguns segundos.' },
           { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
         );
@@ -31,7 +63,7 @@ export async function GET(request: Request) {
     const statusToken = searchParams.get('statusToken');
 
     if (!paymentId || !PAYMENT_ID_REGEX.test(paymentId)) {
-      return NextResponse.json({ error: 'paymentId é obrigatório e deve ser válido' }, { status: 400 });
+      return statusJson(request, { error: 'paymentId é obrigatório e deve ser válido' }, { status: 400 });
     }
 
     const plan =
@@ -49,7 +81,8 @@ export async function GET(request: Request) {
         || tokenPayload.domain !== domain
         || tokenPayload.planId !== plan.id
       ) {
-        return NextResponse.json(
+        return statusJson(
+          request,
           { error: 'Autorização inválida para provisionamento de hospedagem.' },
           { status: 403 }
         );
@@ -71,7 +104,8 @@ export async function GET(request: Request) {
         && affiliateRef.billingCycle === tokenPayload.cycle
       );
       if (payment.externalReference && !referenceMatches) {
-        return NextResponse.json(
+        return statusJson(
+          request,
           { error: 'Pagamento não corresponde ao domínio ou plano solicitado.' },
           { status: 403 }
         );
@@ -79,7 +113,8 @@ export async function GET(request: Request) {
 
       const expectedAmount = tokenPayload.cycle === 'yearly' ? plan.annualTotal : plan.priceMonthly;
       if (typeof payment.value === 'number' && payment.value < expectedAmount - 0.01) {
-        return NextResponse.json(
+        return statusJson(
+          request,
           { error: 'Valor pago inferior ao valor do plano solicitado.' },
           { status: 403 }
         );
@@ -109,7 +144,7 @@ export async function GET(request: Request) {
       // A confirmacao financeira do pagamento (isPaid) eh preservada independentemente.
     }
 
-    return NextResponse.json({
+    return statusJson(request, {
       paymentId: payment.id,
       status: payment.status,
       isPaid,
@@ -119,6 +154,6 @@ export async function GET(request: Request) {
     });
   } catch (error: unknown) {
     console.error('[API Checkout Status] Erro ao consultar pagamento:', error);
-    return NextResponse.json({ error: 'Não foi possível consultar o status do pagamento.' }, { status: 500 });
+    return statusJson(request, { error: 'Não foi possível consultar o status do pagamento.' }, { status: 500 });
   }
 }

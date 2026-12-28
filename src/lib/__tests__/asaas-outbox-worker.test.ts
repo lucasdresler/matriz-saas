@@ -8,6 +8,12 @@ vi.mock('@/lib/asaas-outbox.ts', () => ({
 vi.mock('@/lib/cobranca.ts', () => ({
   agillexCobrancaService: { processNotification: vi.fn() },
 }));
+vi.mock('@/lib/notifications.ts', () => ({
+  notificationService: {
+    notifyNewHostingOrder: vi.fn().mockResolvedValue(undefined),
+    notifyNewInfraOrder: vi.fn().mockResolvedValue(undefined),
+  },
+}));
 vi.mock('@/lib/whm.ts', () => ({
   whmService: { createAccount: vi.fn() },
 }));
@@ -28,6 +34,7 @@ import {
   markOutboxFailure,
 } from '@/lib/asaas-outbox';
 import { agillexCobrancaService } from '@/lib/cobranca';
+import { notificationService } from '@/lib/notifications';
 import { whmService } from '@/lib/whm';
 import { activatePaidTrialUpgrade } from '@/lib/trial-upgrade';
 import {
@@ -552,5 +559,37 @@ describe('asaas-outbox-worker', () => {
     expect(all).not.toContain('token');
     expect(loggedEvents().some((e) => e.executionId && e.stage === 'inicio')).toBe(true);
     expect(loggedEvents().some((e) => e.executionId && e.stage === 'termino')).toBe(true);
+  });
+
+  it('processa efeito infra_order_notification para VPS/Domínio', async () => {
+    const infraRow = {
+      ...pendingRow,
+      id: 'o-infra-1',
+      effect_type: 'infra_order_notification',
+      payload: {
+        kind: 'dominio',
+        planId: 'dominio-com-br',
+        domain: 'lojaexemplo.com.br',
+        customerName: 'Cliente Loja',
+        customerPhone: '5511999999999',
+        contactemail: 'cli@lojaexemplo.com.br',
+        value: 59.9,
+        description: 'Registro de Domínio AllLogic (Anual)',
+        billingMethod: 'PIX',
+      },
+    };
+    mockClaim.mockResolvedValue([infraRow]);
+
+    startAsaasOutboxScheduler();
+    tickOnce();
+    await flush();
+
+    expect(notificationService.notifyNewInfraOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'dominio',
+        domain: 'lojaexemplo.com.br',
+      })
+    );
+    expect(mockDone).toHaveBeenCalledWith('o-infra-1');
   });
 });

@@ -51,6 +51,8 @@ function sanitizeProvisioning(result: WhmAccountResult | null): Omit<WhmAccountR
 const CHECKOUT_CORS_ORIGINS = new Set([
   'https://agillex.com.br',
   'https://www.agillex.com.br',
+  'https://alllogiconline.com.br',
+  'https://www.alllogiconline.com.br',
 ]);
 
 function withCheckoutCors(response: NextResponse, request: Request): NextResponse {
@@ -67,6 +69,36 @@ function withCheckoutCors(response: NextResponse, request: Request): NextRespons
 
 function checkoutJson(request: Request, body: unknown, init?: ResponseInit): NextResponse {
   return withCheckoutCors(NextResponse.json(body, init), request);
+}
+
+async function registerHostingIntentOnCheckout(params: {
+  name: string;
+  email: string;
+  phone: string;
+  cpfCnpj: string;
+  companyName?: string;
+  asaasReferenceId: string;
+  domain: string;
+  billingLabel: string;
+}): Promise<void> {
+  try {
+    const organization = await hostingProvisioningService.resolveOrCreateCheckoutOrganization({
+      name: params.name,
+      email: params.email,
+      phone: params.phone,
+      cpfCnpj: params.cpfCnpj,
+      companyName: params.companyName,
+    });
+    await hostingProvisioningService.registerIntent({
+      organizationId: organization.id,
+      asaasSubscriptionId: params.asaasReferenceId,
+      domain: params.domain,
+    });
+  } catch (intentErr) {
+    // Nao bloqueia a cobranca gerada: a confirmacao financeira eh preservada e
+    // o provisionamento pode ser recuperado pelo trabalhador de outbox.
+    console.error(`[API Checkout] Falha ao registrar intencao de hospedagem (${params.billingLabel}):`, intentErr);
+  }
 }
 
 export async function OPTIONS(request: Request) {
@@ -155,6 +187,15 @@ export async function POST(request: Request) {
       );
     }
 
+    if (isTrial && (plan.module === 'hospedagem' || plan.module === 'vps' || plan.module === 'dominio')) {
+      return checkoutJson(request,
+        { error: 'Este produto não possui período de teste gratuito.' },
+        { status: 400 }
+      );
+    }
+
+    const effectiveCycle = plan.module === 'dominio' ? 'yearly' : cycle;
+
     const resolvedCookieCode = getAffiliateCodeFromRequest(request);
     const resolvedCookieClickAt = getAffiliateClickAtFromRequest(request);
     const resolvedCookieClickProof = getAffiliateClickProofFromRequest(request);
@@ -171,7 +212,7 @@ export async function POST(request: Request) {
     const affiliateCategory = getAffiliateCategoryForModule(plan.module);
     const eligibleAffiliateCode = affiliateCategory === 'saas' ? affiliateCode : null;
     const affiliateExternalReference = affiliateCategory === 'saas'
-      ? buildAffiliateExternalReference(affiliateCode, plan.id, cycle as 'monthly' | 'yearly')
+      ? buildAffiliateExternalReference(affiliateCode, plan.id, effectiveCycle as 'monthly' | 'yearly')
       : undefined;
 
     // Fluxo de ativação de teste gratuito (14 dias)
@@ -491,8 +532,15 @@ export async function POST(request: Request) {
       );
     }
 
+    if (plan.module === 'dominio' && !cleanDomain) {
+      return checkoutJson(request,
+        { error: 'Domínio é obrigatório para registro oficial.' },
+        { status: 400 }
+      );
+    }
+
     // Rejeita parâmetros de cobrança inválidos antes de qualquer chamada externa ao Asaas.
-    if (cycle !== 'monthly' && cycle !== 'yearly') {
+    if (effectiveCycle !== 'monthly' && effectiveCycle !== 'yearly') {
       return checkoutJson(request,
         { error: 'Ciclo de cobrança inválido.' },
         { status: 400 }
@@ -514,8 +562,8 @@ export async function POST(request: Request) {
     }
     const cleanDoc = normalizeDocument(cpfCnpj);
 
-    const isYearly = cycle === 'yearly';
-    const amount = getPlanPrice(plan, cycle as 'monthly' | 'yearly');
+    const isYearly = effectiveCycle === 'yearly';
+    const amount = getPlanPrice(plan, effectiveCycle as 'monthly' | 'yearly');
     if (!Number.isFinite(amount) || amount <= 0) {
       return checkoutJson(request,
         { error: 'Valor do plano inválido para cobrança.' },
@@ -543,19 +591,30 @@ export async function POST(request: Request) {
           plan.id,
           cleanDomain,
           affiliateCategory === 'hosting' ? affiliateCode : null,
-          cycle as 'monthly' | 'yearly'
+          effectiveCycle as 'monthly' | 'yearly'
         )
       : undefined;
+    const infraRef = plan.module === 'vps'
+      ? `vps:${plan.id}:${cleanDomain || 'gerenciado'}`
+      : plan.module === 'dominio' && cleanDomain
+        ? `domain:${plan.id}:${cleanDomain}`
+        : undefined;
     const description =
       plan.module === 'hospedagem'
         ? `Hospedagem AllLogic - ${plan.name} (${isYearly ? 'Anual' : 'Mensal'})${cleanDomain ? ` - Domínio: ${cleanDomain}` : ''}`
-        : `Assinatura ${plan.name} (${isYearly ? 'Anual' : 'Mensal'}) - AllLogic Online`;
+        : plan.module === 'vps'
+          ? `Servidor VPS AllLogic - ${plan.name} (${isYearly ? 'Anual' : 'Mensal'})${cleanDomain ? ` - Domínio: ${cleanDomain}` : ''}`
+          : plan.module === 'dominio'
+            ? `Registro de Domínio AllLogic - ${plan.name} (Anual)${cleanDomain ? ` - Domínio: ${cleanDomain}` : ''}`
+            : `Assinatura ${plan.name} (${isYearly ? 'Anual' : 'Mensal'}) - AllLogic Online`;
 
     // Compra direta de módulo SaaS (sem trial prévio): garante conta + workspace + intenção de checkout
     // para que a confirmação financeira no webhook Asaas ative o acesso automaticamente.
+    // Infraestrutura (hospedagem, vps, dominio) segue fluxo próprio sem criar workspace SaaS.
+    const isSaasWorkspacePlan = !['hospedagem', 'vps', 'dominio'].includes(plan.module);
     let directIntentId: string | undefined;
     let directTempPassword: string | null = null;
-    if (plan.module !== 'hospedagem' && plan.module !== 'dominio') {
+    if (isSaasWorkspacePlan) {
       const cleanEmail = email.trim().toLowerCase();
       const cleanPhone = phone.replace(/\D/g, '');
       const targetCompanyName = (typeof companyName === 'string' && companyName.trim()) || name.trim();
@@ -658,21 +717,41 @@ export async function POST(request: Request) {
 
       if (directTempPassword) {
         try {
-          await notificationService.notifyTrialWelcome({
-            customerName: name.trim(),
-            phone: cleanPhone,
-            email: cleanEmail,
-            planName: `${plan.name} (Aguardando Pagamento)`,
-            trialEndDate: new Date().toISOString(),
-            tempPassword: directTempPassword,
-          });
+          const notifyDirect = (notificationService as unknown as {
+            notifyDirectPurchaseCredentials?: (d: {
+              customerName: string;
+              phone: string;
+              email: string;
+              planName: string;
+              tempPassword: string;
+            }) => Promise<boolean>;
+          }).notifyDirectPurchaseCredentials;
+
+          if (typeof notifyDirect === 'function') {
+            await notifyDirect.call(notificationService, {
+              customerName: name.trim(),
+              phone: cleanPhone,
+              email: cleanEmail,
+              planName: plan.name,
+              tempPassword: directTempPassword,
+            });
+          } else {
+            await notificationService.notifyTrialWelcome({
+              customerName: name.trim(),
+              phone: cleanPhone,
+              email: cleanEmail,
+              planName: `${plan.name} (Aguardando Pagamento)`,
+              trialEndDate: new Date().toISOString(),
+              tempPassword: directTempPassword,
+            });
+          }
         } catch (notifyErr) {
           console.warn('[API Checkout] Falha ao enviar credenciais iniciais via WhatsApp:', notifyErr);
         }
       }
     }
 
-    const effectiveExternalRef = hostingRef || directIntentId || affiliateExternalReference;
+    const effectiveExternalRef = hostingRef || infraRef || directIntentId || affiliateExternalReference;
 
     // 2. Processar de acordo com a forma de pagamento
     if (billingMethod === 'DEBIT_CARD') {
@@ -695,13 +774,26 @@ export async function POST(request: Request) {
         );
       }
 
+      if (plan.module === 'hospedagem' && cleanDomain) {
+        await registerHostingIntentOnCheckout({
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          phone: phone.trim(),
+          cpfCnpj: cpfCnpj.trim(),
+          companyName,
+          asaasReferenceId: payment.id,
+          domain: cleanDomain,
+          billingLabel: 'DEBIT_CARD',
+        });
+      }
+
       if (affiliateCode && affiliateCategory) {
         try {
           await registerAffiliatePaymentReference({
             affiliateCode,
             planId: plan.id,
             category: affiliateCategory,
-            billingCycle: cycle as 'monthly' | 'yearly',
+            billingCycle: effectiveCycle as 'monthly' | 'yearly',
             originalAmount: amount,
             paymentId: payment.id,
             manualLeadProtocol,
@@ -719,6 +811,7 @@ export async function POST(request: Request) {
         intentId: directIntentId,
         plan: plan.name,
         amount,
+        domain: cleanDomain || undefined,
         invoiceUrl: payment.invoiceUrl,
         message: 'Cobrança gerada! Conclua o pagamento no Cartão de Débito pelo checkout seguro Asaas.',
       });
@@ -746,6 +839,8 @@ export async function POST(request: Request) {
           name: name.trim(),
           email: email.trim().toLowerCase(),
           cpfCnpj: cpfCnpj.trim(),
+          postalCode: typeof body.postalCode === 'string' && body.postalCode.trim() ? body.postalCode.trim() : undefined,
+          addressNumber: typeof body.addressNumber === 'string' && body.addressNumber.trim() ? body.addressNumber.trim() : undefined,
           phone: phone.trim(),
         },
       });
@@ -766,7 +861,7 @@ export async function POST(request: Request) {
             affiliateCode,
             planId: plan.id,
             category: affiliateCategory,
-            billingCycle: cycle as 'monthly' | 'yearly',
+            billingCycle: effectiveCycle as 'monthly' | 'yearly',
             originalAmount: amount,
             subscriptionId: subscription.id,
             manualLeadProtocol,
@@ -876,6 +971,43 @@ export async function POST(request: Request) {
         }
       }
 
+      if (plan.module === 'vps' || plan.module === 'dominio') {
+        try {
+          const notifyInfra = (notificationService as unknown as {
+            notifyNewInfraOrder?: (d: {
+              kind: 'vps' | 'dominio';
+              customerName: string;
+              companyName?: string;
+              cpfCnpj: string;
+              email: string;
+              phone: string;
+              planName: string;
+              cycle: string;
+              amount: number;
+              billingMethod: string;
+              domain?: string;
+            }) => Promise<void>;
+          }).notifyNewInfraOrder;
+          if (typeof notifyInfra === 'function') {
+            await notifyInfra.call(notificationService, {
+              kind: plan.module,
+              customerName: name.trim(),
+              companyName,
+              cpfCnpj: cpfCnpj.trim(),
+              email: email.trim().toLowerCase(),
+              phone: phone.trim(),
+              planName: plan.name,
+              cycle: effectiveCycle,
+              amount,
+              billingMethod: 'Cartão de Crédito',
+              domain: cleanDomain || undefined,
+            });
+          }
+        } catch (infraNotifyErr) {
+          console.warn('[API Checkout] Falha ao notificar pedido de infra:', infraNotifyErr);
+        }
+      }
+
       return checkoutJson(request, {
         success: true,
         status: provisioningStatus === 'active' ? 'active' : 'pending',
@@ -888,11 +1020,15 @@ export async function POST(request: Request) {
         provisioningStatus,
         hostingAccountId,
         message:
-          provisioningStatus === 'active'
-            ? 'Assinatura confirmada e sua hospedagem foi ativada com sucesso!'
-            : provisioningStatus === 'failed'
-              ? 'Assinatura confirmada. A provisão da hospedagem falhou e sera reintentada automaticamente.'
-              : 'Assinatura confirmada. Sua hospedagem esta sendo provisionada.',
+          plan.module === 'dominio'
+            ? 'Assinatura/pedido de domínio registrado! Nossa equipe iniciará o registro oficial no seu CPF/CNPJ e enviará a confirmação via WhatsApp.'
+            : plan.module === 'vps'
+              ? 'Assinatura de servidor VPS registrada! Nossa equipe técnica iniciará o provisionamento e enviará os acessos via WhatsApp.'
+              : provisioningStatus === 'active'
+                ? 'Assinatura confirmada e sua hospedagem foi ativada com sucesso!'
+                : provisioningStatus === 'failed'
+                  ? 'Assinatura confirmada. A provisão da hospedagem falhou e sera reintentada automaticamente.'
+                  : 'Assinatura registrada! A liberação do acesso ocorre após confirmação do pagamento pelo Asaas.',
       });
     }
 
@@ -923,7 +1059,7 @@ export async function POST(request: Request) {
             affiliateCode,
             planId: plan.id,
             category: affiliateCategory,
-            billingCycle: cycle as 'monthly' | 'yearly',
+            billingCycle: effectiveCycle as 'monthly' | 'yearly',
             originalAmount: amount,
             paymentId: payment.id,
             manualLeadProtocol,
@@ -937,24 +1073,16 @@ export async function POST(request: Request) {
       // pagamento Asaas para que o webhook/outbox possa provisionar apos a
       // confirmacao financeira, sem marcar a assinatura como ativa antes disso.
       if (plan.module === 'hospedagem' && cleanDomain) {
-        try {
-          const organization = await hostingProvisioningService.resolveOrCreateCheckoutOrganization({
-            name: name.trim(),
-            email: email.trim().toLowerCase(),
-            phone: phone.trim(),
-            cpfCnpj: cpfCnpj.trim(),
-            companyName,
-          });
-          await hostingProvisioningService.registerIntent({
-            organizationId: organization.id,
-            asaasSubscriptionId: payment.id,
-            domain: cleanDomain,
-          });
-        } catch (intentErr) {
-          // Nao bloqueia o PIX gerado: a confirmacao financeira eh preservada e
-          // o provisionamento pode ser recuperado pelo trabalhador de outbox.
-          console.error('[API Checkout] Falha ao registrar intencao de hospedagem (PIX):', intentErr);
-        }
+        await registerHostingIntentOnCheckout({
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          phone: phone.trim(),
+          cpfCnpj: cpfCnpj.trim(),
+          companyName,
+          asaasReferenceId: payment.id,
+          domain: cleanDomain,
+          billingLabel: 'PIX',
+        });
       }
 
       const qr = await asaasService.getPixQrCode(payment.id);
@@ -1009,13 +1137,26 @@ export async function POST(request: Request) {
         );
       }
 
+      if (plan.module === 'hospedagem' && cleanDomain) {
+        await registerHostingIntentOnCheckout({
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          phone: phone.trim(),
+          cpfCnpj: cpfCnpj.trim(),
+          companyName,
+          asaasReferenceId: payment.id,
+          domain: cleanDomain,
+          billingLabel: 'BOLETO',
+        });
+      }
+
       if (affiliateCode && affiliateCategory) {
         try {
           await registerAffiliatePaymentReference({
             affiliateCode,
             planId: plan.id,
             category: affiliateCategory,
-            billingCycle: cycle as 'monthly' | 'yearly',
+            billingCycle: effectiveCycle as 'monthly' | 'yearly',
             originalAmount: amount,
             paymentId: payment.id,
             manualLeadProtocol,
@@ -1032,6 +1173,7 @@ export async function POST(request: Request) {
         paymentId: payment.id,
         plan: plan.name,
         amount,
+        domain: cleanDomain || undefined,
         bankSlipUrl: payment.bankSlipUrl,
         invoiceUrl: payment.invoiceUrl,
         message: 'Boleto bancário gerado com sucesso!',

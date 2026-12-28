@@ -17,9 +17,8 @@ import {
   Calendar,
   MessageSquare,
   Zap,
-  Server,
 } from 'lucide-react';
-import { getPlanPrice, SAAS_PLANS, PlanConfig, ModuleType, BillingCycle, BillingMethod } from '@/types/pricing';
+import { getPlanPrice, SAAS_PLANS, PlanConfig, BillingCycle, BillingMethod } from '@/types/pricing';
 import './checkout.css';
 import AgillexNavbar from './components/AgillexNavbar';
 import AgillexFooter from './components/AgillexFooter';
@@ -42,8 +41,23 @@ interface CheckoutSuccessData {
   } | null;
 }
 
+type AgillexModuleType = 'combo' | 'destrava' | 'agenda' | 'atendimento' | 'cobranca' | 'reputacao' | 'ged';
+
+const AGILLEX_MODULES: readonly AgillexModuleType[] = [
+  'combo',
+  'destrava',
+  'agenda',
+  'atendimento',
+  'cobranca',
+  'reputacao',
+  'ged',
+];
+
+const ALLLOGIC_ONLY_MODULES = new Set(['hospedagem', 'vps', 'dominio', 'sites', 'sistemas']);
+const ALLLOGIC_CHECKOUT_BASE_URL = 'https://alllogiconline.com.br/checkout/';
+
 const MODULE_HEADER_CONTENT: Record<
-  ModuleType,
+  AgillexModuleType,
   { title: string; trialTitle: string; subtitle: string }
 > = {
   combo: {
@@ -70,24 +84,6 @@ const MODULE_HEADER_CONTENT: Record<
     subtitle:
       'Sistema de agendamento online 24/7 sincronizado com Google Calendar, página pública exclusiva e lembretes no WhatsApp.',
   },
-  hospedagem: {
-    title: 'Contratação Segura de Hospedagem',
-    trialTitle: 'Contratação Segura de Hospedagem',
-    subtitle:
-      'Ativação automatizada de cPanel, certificado SSL incluso e suporte técnico de alta disponibilidade.',
-  },
-  vps: {
-    title: 'Contratação Segura de Servidor VPS & Cloud',
-    trialTitle: 'Contratação Segura de Servidor VPS & Cloud',
-    subtitle:
-      'Infraestrutura Linux/Docker gerenciada em nuvem com backups automáticos, firewall e monitoramento 24/7.',
-  },
-  dominio: {
-    title: 'Contratação Segura de Domínio Oficial',
-    trialTitle: 'Contratação Segura de Domínio Oficial',
-    subtitle:
-      'Registro e apontamento da identidade oficial da sua empresa com gestão DNS inclusa.',
-  },
   cobranca: {
     title: 'Contratação Segura do Agillex Cobrança',
     trialTitle: 'Ativação Segura do Agillex Cobrança',
@@ -108,18 +104,23 @@ const MODULE_HEADER_CONTENT: Record<
   },
 };
 
-const UPGRADE_MODULES: ModuleType[] = ['combo', 'destrava', 'agenda', 'atendimento', 'cobranca', 'reputacao', 'ged'];
+function isAgillexModule(value: string | null): value is AgillexModuleType {
+  return Boolean(value && AGILLEX_MODULES.includes(value as AgillexModuleType));
+}
 
 function CheckoutContent() {
   const searchParams = useSearchParams();
   const isUpgrade = searchParams.get('upgrade') === 'true';
 
   // Parâmetros iniciais da URL
-  const requestedModule = searchParams.get('modulo') as ModuleType | null;
-  const initialModule = isUpgrade && requestedModule && !UPGRADE_MODULES.includes(requestedModule)
-    ? 'combo'
-    : requestedModule || 'combo';
-  const initialDomain = searchParams.get('dominio') || '';
+  const rawModule = (searchParams.get('modulo') || '').trim().toLowerCase();
+  const isAllLogicRedirect = !isUpgrade && ALLLOGIC_ONLY_MODULES.has(rawModule);
+  const allLogicCheckoutUrl = (() => {
+    const qs = searchParams.toString();
+    return qs ? `${ALLLOGIC_CHECKOUT_BASE_URL}?${qs}` : ALLLOGIC_CHECKOUT_BASE_URL;
+  })();
+
+  const initialModule: AgillexModuleType = isAgillexModule(rawModule) ? rawModule : 'combo';
   const initialPlanParam = searchParams.get('plano') || '';
   const initialPlanId =
     initialPlanParam ||
@@ -129,13 +130,15 @@ function CheckoutContent() {
       ? 'pro'
       : initialModule === 'agenda'
       ? 'agenda_intermediario'
-      : initialModule === 'hospedagem'
-      ? 'hospedagem_profissional'
-      : initialModule === 'vps'
-      ? 'vps-pro'
+      : initialModule === 'cobranca'
+      ? 'cobranca-pro'
+      : initialModule === 'reputacao'
+      ? 'reputacao-pro'
+      : initialModule === 'ged'
+      ? 'ged-pro'
       : 'combo');
-  const initialCycle = (searchParams.get('ciclo') as BillingCycle) || 'monthly';
-  const initialTrial = !isUpgrade && searchParams.get('trial') === 'true' && initialModule !== 'hospedagem' && initialModule !== 'vps';
+  const initialCycle: BillingCycle = (searchParams.get('ciclo') as BillingCycle) || 'monthly';
+  const initialTrial = !isUpgrade && searchParams.get('trial') === 'true';
   const initialEmail = searchParams.get('email') || '';
   const initialName = searchParams.get('nome') || searchParams.get('name') || '';
   const initialCompanyName = searchParams.get('empresa') || searchParams.get('companyName') || '';
@@ -167,14 +170,19 @@ function CheckoutContent() {
     }
   }, [referralCode, referralClickedAt, referralClickProof]);
 
-  const [selectedModule, setSelectedModule] = useState<ModuleType>(initialModule);
+  const [selectedModule, setSelectedModule] = useState<AgillexModuleType>(initialModule);
   const [selectedPlanId, setSelectedPlanId] = useState<string>(initialPlanId);
-  const [domain, setDomain] = useState<string>(initialDomain);
   const [cycle, setCycle] = useState<BillingCycle>(initialCycle);
   const [isTrial, setIsTrial] = useState<boolean>(initialTrial);
   const [billingMethod, setBillingMethod] = useState<BillingMethod>('CREDIT_CARD');
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [trialModalOpen, setTrialModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (isAllLogicRedirect) {
+      window.location.replace(allLogicCheckoutUrl);
+    }
+  }, [isAllLogicRedirect, allLogicCheckoutUrl]);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -270,25 +278,20 @@ function CheckoutContent() {
   const isYearly = cycle === 'yearly';
   const totalPrice = getPlanPrice(currentPlan, cycle);
 
-  // Polling para checagem do PIX com suporte a provisionamento de hospedagem
+  // Polling para checagem do PIX (Família Agillex)
   useEffect(() => {
     let interval: ReturnType<typeof setInterval> | null = null;
     if (pixData?.paymentId) {
       interval = setInterval(async () => {
         try {
-          const tokenParam = pixData.statusToken ? `&statusToken=${encodeURIComponent(pixData.statusToken)}` : '';
-          const pollUrl = `/api/checkout/status?paymentId=${encodeURIComponent(pixData.paymentId)}&domain=${encodeURIComponent(domain)}&planId=${encodeURIComponent(currentPlan.id)}&email=${encodeURIComponent(formData.email)}&name=${encodeURIComponent(formData.name)}${tokenParam}`;
+          const pollUrl = `/api/checkout/status?paymentId=${encodeURIComponent(pixData.paymentId)}&planId=${encodeURIComponent(currentPlan.id)}`;
           const res = await fetch(pollUrl);
           const data = await res.json();
           if (data.isPaid) {
             setSuccessData({
               status: 'active',
               plan: currentPlan.name,
-              domain: domain || undefined,
-              provisioning: data.provisioning,
-              message: data.provisioning
-                ? 'Pagamento PIX confirmado com sucesso! Sua hospedagem foi ativada.'
-                : 'Pagamento PIX confirmado com sucesso! Sua conta foi ativada.',
+              message: 'Pagamento PIX confirmado com sucesso! Sua conta foi ativada.',
             });
             setPixData(null);
             if (interval) clearInterval(interval);
@@ -301,7 +304,7 @@ function CheckoutContent() {
     return () => {
       if (interval) clearInterval(interval);
     };
-  }, [pixData, currentPlan.name, currentPlan.id, domain, formData.email, formData.name]);
+  }, [pixData, currentPlan.name, currentPlan.id]);
 
   useEffect(() => {
     if (!upgradeIntentId) return;
@@ -360,12 +363,6 @@ function CheckoutContent() {
         }
       }
 
-      if (selectedModule === 'hospedagem' && !domain.trim()) {
-        setErrorMsg('Por favor, informe o domínio do site para configurar a sua hospedagem.');
-        setLoading(false);
-        return;
-      }
-
       const payload = {
         ...formData,
         personType,
@@ -373,8 +370,7 @@ function CheckoutContent() {
         cycle,
         billingMethod,
         upgrade: isUpgrade,
-        isTrial: selectedModule === 'hospedagem' || selectedModule === 'vps' ? false : isTrial,
-        domain: domain.trim(),
+        isTrial,
         creditCard:
           billingMethod === 'CREDIT_CARD' && !isTrial
             ? {
@@ -446,8 +442,29 @@ function CheckoutContent() {
       <main className="checkout-body">
         <div className="checkout-container">
 
+          {/* Redirecionamento automático para serviços exclusivos AllLogic Online (Domínios, Hospedagem, VPS) */}
+          {isAllLogicRedirect && (
+            <div className="checkout-card card-interactive" style={{ maxWidth: '640px', margin: '40px auto', textAlign: 'center' }}>
+              <span className="checkout-eyebrow">CHECKOUT OFICIAL ALLLOGIC ONLINE</span>
+              <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--color-primary)', marginBottom: '12px' }}>
+                Contratação pelo Portal Oficial AllLogic Online
+              </h1>
+              <p style={{ color: 'var(--color-text-muted)', fontSize: '15px', maxWidth: '480px', margin: '0 auto 24px', lineHeight: 1.6 }}>
+                O checkout de <strong>hub.agillex.com.br</strong> atende exclusivamente os produtos SaaS da <strong>Família Agillex</strong>. Serviços de registro de domínios, hospedagem cPanel, VPS e nuvem dedicada são contratados diretamente no portal oficial da <strong>AllLogic Online</strong>.
+              </p>
+              <a
+                href={allLogicCheckoutUrl}
+                className="checkout-submit-btn btn-interactive"
+                style={{ maxWidth: '360px', margin: '0 auto', textDecoration: 'none' }}
+              >
+                <span>Ir para Checkout AllLogic Online</span>
+                <ArrowRight size={18} />
+              </a>
+            </div>
+          )}
+
           {/* Caso de Sucesso */}
-          {successData && (
+          {!isAllLogicRedirect && successData && (
             <div className="checkout-card card-interactive" style={{ maxWidth: '640px', margin: '40px auto', textAlign: 'center' }}>
               <div
                 style={{
@@ -492,7 +509,7 @@ function CheckoutContent() {
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px', color: 'var(--color-primary)' }}>
-                    <Server size={20} color="var(--color-secondary)" />
+                    <Sparkles size={20} color="var(--color-secondary)" />
                     <strong style={{ fontSize: '16px' }}>Dados de Acesso da Sua Hospedagem</strong>
                   </div>
 
@@ -520,9 +537,13 @@ function CheckoutContent() {
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--color-border)', paddingBottom: '6px' }}>
                       <span style={{ color: 'var(--color-text-muted)' }}>Senha Temporária:</span>
-                      <code style={{ background: '#f3f4f6', padding: '2px 8px', borderRadius: '4px', fontWeight: 700, color: '#111827' }}>
-                        {successData.provisioning.password}
-                      </code>
+                      {successData.provisioning.password ? (
+                        <code style={{ background: '#f3f4f6', padding: '2px 8px', borderRadius: '4px', fontWeight: 700, color: '#111827' }}>
+                          {successData.provisioning.password}
+                        </code>
+                      ) : (
+                        <span style={{ fontWeight: 600, color: 'var(--color-text-muted)' }}>Enviada via WhatsApp</span>
+                      )}
                     </div>
                     <div style={{ marginTop: '4px', paddingTop: '6px' }}>
                       <span style={{ color: 'var(--color-text-muted)', fontSize: '12px', display: 'block', marginBottom: '4px' }}>
@@ -651,7 +672,7 @@ function CheckoutContent() {
           )}
 
           {/* Modal PIX em exibição */}
-          {!successData && pixData && (
+          {!isAllLogicRedirect && !successData && pixData && (
             <div className="checkout-card card-interactive" style={{ maxWidth: '640px', margin: '40px auto', textAlign: 'center' }}>
               <span className="checkout-eyebrow">PAGAMENTO INSTANTÂNEO</span>
               <h2 style={{ fontSize: '22px', fontWeight: 800, color: 'var(--color-primary)', marginBottom: '8px' }}>
@@ -742,11 +763,11 @@ function CheckoutContent() {
           )}
 
           {/* Formulário Normal de Checkout */}
-          {!successData && !pixData && (
+          {!isAllLogicRedirect && !successData && !pixData && (
             <div>
               {/* Título e Módulos */}
               <div className="checkout-header-area">
-                <span className="checkout-eyebrow">CHECKOUT OFICIAL ALLLOGIC ONLINE</span>
+                <span className="checkout-eyebrow">CHECKOUT OFICIAL FAMÍLIA AGILLEX</span>
                 <h1 className="checkout-title">
                   {isTrial
                     ? MODULE_HEADER_CONTENT[selectedModule]?.trialTitle
@@ -857,7 +878,7 @@ function CheckoutContent() {
                     <Lock size={16} />
                     <span>Contratação do plano para este workspace</span>
                   </span>
-                ) : selectedModule !== 'hospedagem' && selectedModule !== 'vps' ? (
+                ) : (
                   <button
                     type="button"
                     onClick={() => setIsTrial(!isTrial)}
@@ -866,24 +887,7 @@ function CheckoutContent() {
                     <Zap size={16} color={isTrial ? 'var(--color-accent)' : 'var(--color-secondary)'} />
                     <span>{isTrial ? 'Modo: Teste 14 Dias Grátis Ativo (Risco Zero)' : 'Quero testar 14 dias grátis primeiro'}</span>
                   </button>
-                ) : isYearly && currentPlan.freeDomain ? (
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      background: 'rgba(201, 162, 39, 0.12)',
-                      border: '1px solid rgba(201, 162, 39, 0.35)',
-                      padding: '8px 16px',
-                      borderRadius: 'var(--radius-full)',
-                      fontSize: '13px',
-                      fontWeight: 600,
-                      color: 'var(--color-primary)',
-                    }}
-                  >
-                    <span>🎁 1º ano de Domínio .com.br Grátis incluso</span>
-                  </div>
-                ) : null}
+                )}
               </div>
 
               {/* Grid Principal de 2 Colunas */}
@@ -954,31 +958,6 @@ function CheckoutContent() {
                             className="checkout-text-input"
                           />
                         </div>
-                      </div>
-                    )}
-
-                    {selectedModule === 'hospedagem' && (
-                      <div>
-                        <label className="checkout-field-label">
-                          Domínio Principal do Site
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          placeholder="Ex: suaempresa.com.br"
-                          value={domain}
-                          onChange={(e) => setDomain(e.target.value.toLowerCase().trim())}
-                          className="checkout-text-input"
-                        />
-                        <p style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '4px' }}>
-                          {isYearly && currentPlan.freeDomain ? (
-                            <strong style={{ color: 'var(--color-success)' }}>
-                              🎁 1º ano do registro deste domínio .com.br 100% grátis incluso no plano anual!
-                            </strong>
-                          ) : (
-                            'Informe o domínio que será configurado e gerenciado neste plano cPanel.'
-                          )}
-                        </p>
                       </div>
                     )}
 
@@ -1371,30 +1350,6 @@ function CheckoutContent() {
                       </span>
                     </button>
 
-                    {/* Garantia Incondicional de 7 Dias */}
-                    {selectedModule === 'hospedagem' && (
-                      <div
-                        style={{
-                          marginTop: '16px',
-                          padding: '12px 14px',
-                          borderRadius: 'var(--radius-sm)',
-                          backgroundColor: 'rgba(30, 142, 62, 0.06)',
-                          border: '1px solid rgba(30, 142, 62, 0.2)',
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: '10px',
-                        }}
-                      >
-                        <ShieldCheck size={20} style={{ color: 'var(--color-success)', flexShrink: 0, marginTop: '2px' }} />
-                        <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
-                          <strong style={{ color: 'var(--color-primary)' }}>Garantia Incondicional de 7 Dias:</strong>{' '}
-                          Experimente com risco zero. Se não ficar totalmente satisfeito, solicite o cancelamento em até 7 dias e devolvemos 100% do valor da sua hospedagem.
-                          <span style={{ display: 'block', marginTop: '6px', fontSize: '11px', color: 'var(--color-text-muted)', borderTop: '1px dashed rgba(30, 142, 62, 0.2)', paddingTop: '6px' }}>
-                            * O reembolso refere-se estritamente à hospedagem. O registro do domínio (contratado ou bonificado no plano anual) é definitivo, registrado em seu nome por 1 ano e não reembolsável perante o Registro.br.
-                          </span>
-                        </div>
-                      </div>
-                    )}
                   </form>
                 </div>
 
@@ -1475,23 +1430,6 @@ function CheckoutContent() {
                         </span>
                       </div>
                     </div>
-
-                    {selectedModule === 'hospedagem' && (
-                      <div
-                        style={{
-                          marginTop: '12px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          fontSize: '11px',
-                          color: 'var(--color-success)',
-                          fontWeight: 600,
-                        }}
-                      >
-                        <ShieldCheck size={14} style={{ flexShrink: 0 }} />
-                        <span>Garantia de 7 dias com devolução de 100% do valor</span>
-                      </div>
-                    )}
                   </div>
                 </div>
               </div>
