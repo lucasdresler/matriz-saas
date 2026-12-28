@@ -23,6 +23,7 @@ export default function AgillexNavbar({ onOpenTrial }: NavbarProps) {
 
   const products = [
     { name: 'Agillex Hub', desc: 'Plataforma Unificada Multi-Tenant & CRM', id: 'hub', color: '#1F6FFF' },
+    { name: 'Agillex Destrava', desc: 'Combo WhatsApp IA + Agenda + Google 5★', id: 'destrava', color: '#06B6D4' },
     { name: 'Agilex Atende', desc: 'IA Humanizada no WhatsApp Oficial 24/7', id: 'atende', color: '#00F5D4' },
     { name: 'Agillex Agenda', desc: 'Agendamento Online & Google Calendar', id: 'agenda', color: '#38BDF8' },
     { name: 'Agillex Cobrança', desc: 'Régua Ativa Asaas & Pix Taxa R$ 1,99', id: 'cobranca', color: '#10B981' },
