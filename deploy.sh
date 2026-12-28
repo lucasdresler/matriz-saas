@@ -36,7 +36,7 @@ BACKUP_DIR="$BACKUP_ROOT/pre-deploy-$STAMP"
 
 cd "$REMOTE_DIR"
 
-if [ -n "$(git status --porcelain)" ]; then
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "ERRO: VPS possui alterações locais. Backup/deploy interrompido."
   exit 1
 fi
@@ -164,7 +164,7 @@ echo "===== COMMIT E PUSH ====="
 CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 COMMIT_MSG="${1:-fix(hub): separar ambientes e automatizar backup pre-deploy}"
 
-if [ -n "$(git status --porcelain)" ]; then
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   git add -A
   git commit -m "$COMMIT_MSG"
 fi
@@ -207,7 +207,7 @@ if [ -z "$PREVIOUS_COMMIT" ] || [ -z "$IMAGE_REF" ]; then
   exit 1
 fi
 
-if [ -n "$(git status --porcelain)" ]; then
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "ERRO: VPS possui alterações locais."
   exit 1
 fi
