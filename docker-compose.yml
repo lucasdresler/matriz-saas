@@ -11,37 +11,18 @@ services:
       - PORT=3000
       # Fornecida via ambiente de execução / .env.production. Nenhuma connection string
       # com credenciais é inserida diretamente neste arquivo.
-      - DATABASE_URL
       - NEXT_PUBLIC_EVOLUTION_API_URL=https://evolution.alllogiconline.com.br
       - EVOLUTION_API_URL=https://evolution.alllogiconline.com.br
-      - EVOLUTION_API_KEY
       - EVOLUTION_INSTANCE_NAME=agillex-homologacao
       # --- Variáveis obrigatórias da aplicação (ETAPA 5 - P5) ---
       # Fornecidas via ambiente de execução / .env.production. Nenhum segredo é
       # inserido diretamente neste arquivo.
-      - AUTH_SECRET
-      - ASAAS_API_KEY
-      - ASAAS_WEBHOOK_TOKEN
       # Integração de comissões AllLogic Partners (habilitada somente quando
       # URL e segredo compartilhado estiverem configurados no ambiente).
-      - ALLLOGIC_PARTNERS_WEBHOOK_URL
-      - ALLLOGIC_PARTNERS_WEBHOOK_SECRET
-      - ALLLOGIC_PARTNERS_LEAD_LOOKUP_URL
-      - ALLLOGIC_PARTNERS_LEAD_CONVERSION_URL
-      - API_SECRET_KEY
-      - WHM_HOST
-      - WHM_PORT
-      - WHM_USER
-      - WHM_API_TOKEN
-      - HUB_WEBHOOK_SECRET
-      - DEFAULT_TRIAL_PASSWORD
-      - ADMIN_EMAIL
-      - ADMIN_PASSWORD
       # Intervalo (segundos) entre execucoes do trabalhador de recuperacao
       # de eventos WhatsApp abandonados (padrao 300s quando ausente).
-      - WEBHOOK_RECOVERY_INTERVAL_SECONDS
-    volumes:
-      - .env.production:/app/.env.production:ro
+    env_file:
+      - .env.compose
     # Healthcheck com node (disponivel na imagem node:20-alpine). Nao depende
     # de curl/wget, que nao estao presentes no runner standalone do Next.js.
     healthcheck:
@@ -57,6 +38,8 @@ services:
         condition: service_healthy
       evolution-api:
         condition: service_started
+    volumes:
+      - /opt/alllogic/infrastructure/traefik/dynamic:/app/traefik-dynamic
     networks:
       - matriz-network
       - proxy
@@ -96,6 +79,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+    volumes:
+      - /opt/alllogic/infrastructure/traefik/dynamic:/app/traefik-dynamic
     networks:
       - matriz-network
       - proxy

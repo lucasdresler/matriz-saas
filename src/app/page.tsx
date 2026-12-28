@@ -3760,20 +3760,44 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                             setSubClientPlan(val);
                             const map: Record<string, string> = {
                               'Agillex Hub Pro': '249.90',
+                              'Agillex Destrava': '249.90',
                               'Agillex Agenda Starter': '49.90',
                               'Agillex Agenda Pro': '99.90',
+                              'Agillex Agenda Enterprise': '169.90',
                               'Agillex Atende Starter': '99.90',
                               'Agillex Atende Pro': '179.90',
+                              'Agillex Atende Combo': '249.90',
+                              'Agillex Cobrança Start': '49.90',
+                              'Agillex Cobrança Pro': '89.90',
+                              'Agillex Cobrança Escala': '149.90',
+                              'Agillex Reputação Start': '49.90',
+                              'Agillex Reputação Pro': '89.90',
+                              'Agillex Reputação Escala': '149.90',
+                              'Agillex GED Start': '49.90',
+                              'Agillex GED Pro': '89.90',
+                              'Agillex GED Escala': '149.90',
                             };
                             if (map[val]) setSubClientPrice(map[val]);
                           }}
                           style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#fff', color: '#0F172A', fontSize: '0.84rem' }}
                         >
                           <option value="Agillex Hub Pro">Agillex Hub Pro (R$ 249,90)</option>
+                          <option value="Agillex Destrava">Agillex Destrava Combo (R$ 249,90)</option>
                           <option value="Agillex Agenda Starter">Agillex Agenda Starter (R$ 49,90)</option>
                           <option value="Agillex Agenda Pro">Agillex Agenda Pro (R$ 99,90)</option>
+                          <option value="Agillex Agenda Enterprise">Agillex Agenda Enterprise (R$ 169,90)</option>
                           <option value="Agillex Atende Starter">Agillex Atende Starter (R$ 99,90)</option>
                           <option value="Agillex Atende Pro">Agillex Atende Pro (R$ 179,90)</option>
+                          <option value="Agillex Atende Combo">Agillex Atende Combo (R$ 249,90)</option>
+                          <option value="Agillex Cobrança Start">Agillex Cobrança Start (R$ 49,90)</option>
+                          <option value="Agillex Cobrança Pro">Agillex Cobrança Pro (R$ 89,90)</option>
+                          <option value="Agillex Cobrança Escala">Agillex Cobrança Escala (R$ 149,90)</option>
+                          <option value="Agillex Reputação Start">Agillex Reputação Start (R$ 49,90)</option>
+                          <option value="Agillex Reputação Pro">Agillex Reputação Pro (R$ 89,90)</option>
+                          <option value="Agillex Reputação Escala">Agillex Reputação Escala (R$ 149,90)</option>
+                          <option value="Agillex GED Start">Agillex GED Start (R$ 49,90)</option>
+                          <option value="Agillex GED Pro">Agillex GED Pro (R$ 89,90)</option>
+                          <option value="Agillex GED Escala">Agillex GED Escala (R$ 149,90)</option>
                         </select>
                       </div>
                       <div>

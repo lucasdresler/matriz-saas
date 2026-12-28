@@ -161,6 +161,7 @@ echo "===== BACKUP CONFIRMADO ====="
 
 echo "===== COMMIT E PUSH ====="
 
+CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 COMMIT_MSG="${1:-fix(hub): separar ambientes e automatizar backup pre-deploy}"
 
 if [ -n "$(git status --porcelain)" ]; then
@@ -168,17 +169,18 @@ if [ -n "$(git status --porcelain)" ]; then
   git commit -m "$COMMIT_MSG"
 fi
 
-git push origin main
+git push origin "$CURRENT_BRANCH"
 
 echo "===== DEPLOY NA VPS ====="
 
 ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no "$VPS_HOST" \
-  "bash -s -- '$REMOTE_DIR' '$BACKUP_DIR'" <<'DEPLOY'
+  "bash -s -- '$REMOTE_DIR' '$BACKUP_DIR' '$CURRENT_BRANCH'" <<'DEPLOY'
 
 set -Eeuo pipefail
 
 REMOTE_DIR="$1"
 BACKUP_DIR="$2"
+TARGET_BRANCH="$3"
 
 cd "$REMOTE_DIR"
 
@@ -225,7 +227,7 @@ rollback() {
 
 echo "===== ATUALIZAÇÃO DO CÓDIGO ====="
 
-if ! git pull --ff-only origin main; then
+if ! git pull --ff-only origin "$TARGET_BRANCH"; then
   echo "ERRO: atualização do código falhou."
   exit 1
 fi

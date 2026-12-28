@@ -41,8 +41,20 @@ function getModules(category: string | null, slug: string, plan?: string | null,
     };
   }
 
+  // Agillex Atende Combo (Atende + Agenda + CRM)
+  if (p.includes('atende combo')) {
+    return {
+      agenda: true,
+      atendimento: true,
+      crm: true,
+      cobranca: false,
+      reputacao: false,
+      ged: false,
+    };
+  }
+
   // Verifica se é plano combo (plano unificado / pacote completo com múltiplos módulos)
-  const isCombo = c === 'combo' || /\b(combo|enterprise|unificado)\b/i.test(p);
+  const isCombo = c === 'combo' || /\b(combo|hub|unificado)\b/i.test(p);
 
   if (isCombo) {
     return { agenda: true, atendimento: true, crm: true, cobranca: true, reputacao: true, ged: true };
@@ -232,6 +244,35 @@ export async function GET(request: NextRequest) {
   }
 }
 
+function resolvePlanDefaults(plan: string, fallbackCategory?: string | null): { category: string; enabledModules: string[] } {
+  const p = plan.toLowerCase();
+  if (p.includes('destrava')) {
+    return { category: 'Destrava', enabledModules: ['agenda', 'atendimento', 'crm', 'reputacao'] };
+  }
+  if (p.includes('atende combo')) {
+    return { category: 'Atendimento', enabledModules: ['agenda', 'atendimento', 'crm'] };
+  }
+  if (p.includes('hub') || p.includes('combo') || p.includes('unificado')) {
+    return { category: 'Combo', enabledModules: ['combo'] };
+  }
+  if (p.includes('agenda')) {
+    return { category: 'Agenda', enabledModules: ['agenda'] };
+  }
+  if (p.includes('atende')) {
+    return { category: 'Atendimento', enabledModules: ['atendimento', 'crm'] };
+  }
+  if (p.includes('cobranca') || p.includes('cobrança')) {
+    return { category: 'Cobranca', enabledModules: ['cobranca'] };
+  }
+  if (p.includes('reputacao') || p.includes('reputação')) {
+    return { category: 'Reputacao', enabledModules: ['reputacao'] };
+  }
+  if (p.includes('ged')) {
+    return { category: 'GED', enabledModules: ['ged'] };
+  }
+  return { category: String(fallbackCategory || 'Combo').trim() || 'Combo', enabledModules: ['combo'] };
+}
+
 export async function POST(request: NextRequest) {
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const user = token ? await verifySessionToken(token) : null;
@@ -255,7 +296,9 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const name = String(body.name || '').trim();
     const plan = String(body.plan || 'Pro').trim() || 'Pro';
-    const category = String(body.category || 'Combo').trim() || 'Combo';
+    const resolved = resolvePlanDefaults(plan, body.category);
+    const category = resolved.category;
+    const enabledModules = resolved.enabledModules;
     const clientEmail = String(body.clientEmail || '').trim().toLowerCase();
     const clientName = String(body.clientName || name).trim();
     const monthlyPrice = Number(body.monthlyPrice || 0);
@@ -309,7 +352,7 @@ export async function POST(request: NextRequest) {
            enabled_modules, parent_partner_id, monthly_price_cents
          ) VALUES ($1, $2, $3, $4, '', 'disconnected', true, $5::jsonb, $6::uuid, $7)
          RETURNING id, name, slug, category, plan, created_at, parent_partner_id, monthly_price_cents;`,
-        [name, slug, category, plan, JSON.stringify(['combo']), parentPartnerId, monthlyPriceCents]
+        [name, slug, category, plan, JSON.stringify(enabledModules), parentPartnerId, monthlyPriceCents]
       );
       const createdOrg = insertRes.rows[0];
 
@@ -351,7 +394,7 @@ export async function POST(request: NextRequest) {
         createdAt: row.created_at,
         parentPartnerId: row.parent_partner_id || null,
         monthlyPriceCents: Number(row.monthly_price_cents || 0),
-        modules: getModules(row.category, row.slug, row.plan, ['combo']),
+        modules: getModules(row.category, row.slug, row.plan, enabledModules),
       },
     });
   } catch (error) {
