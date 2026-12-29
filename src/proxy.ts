@@ -87,6 +87,11 @@ export async function proxy(req: NextRequest) {
     pathname.startsWith('/checkout') || // Checkout público de clientes
     pathname.startsWith('/plans') ||
     pathname.startsWith('/trial-expired') ||
+    pathname.startsWith('/avaliar') || // Página pública NPS (Agillex Reputação)
+    pathname.startsWith('/assinar') || // Página pública de assinatura digital (Agillex GED)
+    pathname.startsWith('/api/public') || // APIs públicas com token criptográfico (avaliar / ged-sign)
+    pathname.startsWith('/api/agenda/calendar-feed') || // Feed iCalendar protegido por token privado da org
+    pathname === '/api/agenda/google/callback' || // OAuth callback protegido por state HMAC
     pathname.startsWith('/api/checkout') ||
     pathname.startsWith('/api/auth') || // Rotas de login/logout
     pathname === '/api/partner/register' || // Cadastro White Label assinado via HMAC

@@ -71,7 +71,54 @@ export async function GET(req: NextRequest) {
       [org.organizationId]
     );
 
-    return NextResponse.json({ success: true, rules, logs: logsRes.rows });
+    const invoicesRes = await query(
+      `SELECT id, asaas_payment_id AS "asaasPaymentId", customer_name AS "customerName",
+              customer_phone AS "customerPhone", description, amount::float AS amount,
+              due_date::text AS "dueDate", status, pix_copia_cola AS "pixCopiaECola",
+              invoice_url AS "invoiceUrl",
+              to_char(paid_at AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') AS "paidAt",
+              to_char(created_at AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS "createdAt"
+       FROM public.cobranca_invoices
+       WHERE organization_id = $1::uuid
+       ORDER BY created_at DESC
+       LIMIT 100;`,
+      [org.organizationId]
+    ).catch(() => ({ rows: [] as any[] }));
+
+    const subRes = await query(
+      `SELECT asaas_account_id AS "asaasAccountId", wallet_id AS "walletId",
+              account_status AS "accountStatus", cpf_cnpj AS "cpfCnpj"
+       FROM public.organization_asaas_accounts
+       WHERE organization_id = $1::uuid
+       LIMIT 1;`,
+      [org.organizationId]
+    ).catch(() => ({ rows: [] as any[] }));
+
+    const invs = invoicesRes.rows;
+    const totalInvoices = invs.length;
+    const paidInvs = invs.filter((i: any) => i.status === 'paid');
+    const overdueInvs = invs.filter((i: any) => i.status === 'overdue');
+    const recoveredMonthAmount = paidInvs.reduce((acc: number, i: any) => acc + Number(i.amount || 0), 0);
+    const liquidationRatePct = totalInvoices > 0 ? Math.round((paidInvs.length / totalInvoices) * 100) : 0;
+    const overdueRatePct = totalInvoices > 0 ? Math.round((overdueInvs.length / totalInvoices) * 100) : 0;
+
+    return NextResponse.json({
+      success: true,
+      rules,
+      logs: logsRes.rows,
+      invoices: invs,
+      subaccount: subRes.rows[0]
+        ? { connected: true, ...subRes.rows[0] }
+        : { connected: false },
+      metrics: {
+        monitoredCount: totalInvoices || logsRes.rows.length,
+        liquidationRatePct,
+        recoveredMonthAmount,
+        overdueRatePct,
+        paidCount: paidInvs.length,
+        overdueCount: overdueInvs.length,
+      },
+    });
   } catch (error: any) {
     if (error?.name === 'AuthError') return authErrorResponse(error);
     console.error('[CobrancaState GET]', error);
@@ -92,6 +139,18 @@ export async function POST(req: NextRequest) {
          WHERE id = $2::uuid AND organization_id = $3::uuid
          RETURNING id, active;`,
         [Boolean(body.active), body.ruleId, org.organizationId]
+      );
+      if (updated.rowCount === 0) return NextResponse.json({ error: 'Regra não encontrada.' }, { status: 404 });
+      return NextResponse.json({ success: true, rule: updated.rows[0] });
+    }
+
+    if (body?.action === 'update_rule_template' && body?.ruleId && typeof body?.messageTemplate === 'string') {
+      const updated = await query(
+        `UPDATE public.cobranca_rules
+         SET message_template = $1, updated_at = NOW()
+         WHERE id = $2::uuid AND organization_id = $3::uuid
+         RETURNING id, message_template AS "messageTemplate";`,
+        [body.messageTemplate.trim().slice(0, 1500), body.ruleId, org.organizationId]
       );
       if (updated.rowCount === 0) return NextResponse.json({ error: 'Regra não encontrada.' }, { status: 404 });
       return NextResponse.json({ success: true, rule: updated.rows[0] });

@@ -2,6 +2,10 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/db';
 import { recordProcessingError } from '@/lib/whatsapp-webhook-recovery';
+import {
+  normalizeEvolutionWebhookBody,
+  processWhatsAppInboundAutomation,
+} from '@/lib/whatsapp-inbound-processor';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -155,27 +159,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Corpo da requisição inválido.' }, { status: 400 });
   }
 
+  const normalized = normalizeEvolutionWebhookBody(body);
   const {
-    phone: rawPhoneInput,
-    name: rawNameInput,
-    message: rawMessageInput,
-    sender: rawSender = 'lead',
-    isGroup = false,
-    mediaType: rawMediaType = 'text',
-    mediaUrl: rawMediaUrl = null,
-    eventId: rawEventId,
-  } = body || {};
-
-  const phone = typeof rawPhoneInput === 'string' ? rawPhoneInput.trim() : '';
-  const name = typeof rawNameInput === 'string' ? rawNameInput.trim() : '';
-  const message = typeof rawMessageInput === 'string' ? rawMessageInput : '';
-  const sender = typeof rawSender === 'string' ? rawSender : 'lead';
-  const mediaType = typeof rawMediaType === 'string' && rawMediaType.trim() ? rawMediaType.trim().slice(0, 50) : 'text';
-  const mediaUrl =
-    typeof rawMediaUrl === 'string' && /^https?:\/\//i.test(rawMediaUrl.trim())
-      ? rawMediaUrl.trim()
-      : null;
-  const eventId = typeof rawEventId === 'string' && rawEventId.trim() ? rawEventId.trim().slice(0, 255) : undefined;
+    phone,
+    name,
+    message,
+    sender,
+    isGroup,
+    mediaType,
+    mediaUrl,
+    eventId,
+  } = normalized;
 
   const correlationId =
     req.headers.get('x-correlation-id') || crypto.randomBytes(8).toString('hex');
@@ -202,6 +196,20 @@ export async function POST(req: NextRequest) {
   }
 
   const { instanceName, organizationId } = resolved;
+
+  if (normalized.kind === 'connection_update') {
+    const nextDbStatus =
+      normalized.connectionState === 'open'
+        ? 'connected'
+        : normalized.connectionState === 'connecting'
+          ? 'qr_ready'
+          : 'disconnected';
+    await query(
+      `UPDATE public.organizations SET whatsapp_status = $1, updated_at = NOW() WHERE id = $2::uuid;`,
+      [nextDbStatus, organizationId]
+    ).catch(() => {});
+    return jsonCorrelated({ success: true, connectionState: nextDbStatus }, 200, correlationId);
+  }
 
   // --- Regra 1: Grupos NUNCA devem aparecer no Hub ---
   if (isGroup === true || (phone && (phone.includes('@g.us') || phone.includes('-')))) {
@@ -307,7 +315,7 @@ export async function POST(req: NextRequest) {
           [message || '', newStatus, unreadIncrement, leadId, organizationId]
         );
       } else {
-        if (sender === 'human' || body?.fromMe === true || body?.onlyExistingLead === true || body?.onlyExistingLead === 'true') {
+        if (sender === 'human' || normalized.fromMe === true || normalized.onlyExistingLead === true) {
           await client.query(
             `UPDATE public.whatsapp_webhook_events
              SET status = 'ignored', processed_at = timezone('utc'::text, now())
@@ -399,6 +407,28 @@ export async function POST(req: NextRequest) {
         200,
         correlationId
       );
+    }
+
+    if (result.leadId && sender === 'lead') {
+      try {
+        await processWhatsAppInboundAutomation({
+          organizationId,
+          instanceName,
+          leadId: result.leadId,
+          phoneDigits: rawDigits,
+          customerName: name?.trim() || `WhatsApp (${rawDigits.slice(-4)})`,
+          sender,
+          message,
+          mediaType,
+          mediaUrl,
+          evolutionMessageId: normalized.evolutionMessageId,
+          mediaBase64: normalized.mediaBase64,
+          mediaMimeType: normalized.mediaMimeType,
+          mediaFileName: normalized.mediaFileName,
+        });
+      } catch (autoErr) {
+        console.warn('[WhatsApp Webhook] Falha na automação pós-recebimento:', autoErr);
+      }
     }
 
     return jsonCorrelated(

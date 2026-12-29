@@ -53,11 +53,11 @@ function getModules(category: string | null, slug: string, plan?: string | null,
     };
   }
 
-  // Verifica se é plano combo (plano unificado / pacote completo com múltiplos módulos)
+  // Verifica se é plano combo (Combo Hub Pro: Atende + Agenda + CRM + Cobrança)
   const isCombo = c === 'combo' || /\b(combo|hub|unificado)\b/i.test(p);
 
   if (isCombo) {
-    return { agenda: true, atendimento: true, crm: true, cobranca: true, reputacao: true, ged: true };
+    return { agenda: true, atendimento: true, crm: true, cobranca: true, reputacao: false, ged: false };
   }
 
   // Se contratou exclusivamente Agillex Agenda (ou slug salao-bonitao)
@@ -253,7 +253,7 @@ function resolvePlanDefaults(plan: string, fallbackCategory?: string | null): { 
     return { category: 'Atendimento', enabledModules: ['agenda', 'atendimento', 'crm'] };
   }
   if (p.includes('hub') || p.includes('combo') || p.includes('unificado')) {
-    return { category: 'Combo', enabledModules: ['combo'] };
+    return { category: 'Combo', enabledModules: ['agenda', 'atendimento', 'crm', 'cobranca'] };
   }
   if (p.includes('agenda')) {
     return { category: 'Agenda', enabledModules: ['agenda'] };
@@ -270,7 +270,7 @@ function resolvePlanDefaults(plan: string, fallbackCategory?: string | null): { 
   if (p.includes('ged')) {
     return { category: 'GED', enabledModules: ['ged'] };
   }
-  return { category: String(fallbackCategory || 'Combo').trim() || 'Combo', enabledModules: ['combo'] };
+  return { category: String(fallbackCategory || 'Combo').trim() || 'Combo', enabledModules: ['agenda', 'atendimento', 'crm', 'cobranca'] };
 }
 
 export async function POST(request: NextRequest) {

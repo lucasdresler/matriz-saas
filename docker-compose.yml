@@ -9,6 +9,7 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3000
+      - GED_STORAGE_DIR=/app/storage/ged
       # Fornecida via ambiente de execução / .env.production. Nenhuma connection string
       # com credenciais é inserida diretamente neste arquivo.
       - NEXT_PUBLIC_EVOLUTION_API_URL=https://evolution.alllogiconline.com.br
@@ -40,6 +41,7 @@ services:
         condition: service_started
     volumes:
       - /opt/alllogic/infrastructure/traefik/dynamic:/app/traefik-dynamic
+      - ged_data:/app/storage/ged
     networks:
       - matriz-network
       - proxy
@@ -135,6 +137,7 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  ged_data:
 
 networks:
   matriz-network:

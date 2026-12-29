@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { assertSession, assertOrganization, authErrorResponse, extractOrgIdFromQuery } from '@/lib/authz';
+import { extractDocumentTextWithGemini } from '@/lib/gemini';
 
 const MAX_BYTES = 4 * 1024 * 1024; // 4 MB
 
@@ -65,10 +66,19 @@ export async function POST(req: NextRequest) {
       if (lowerName.endsWith('.txt') || lowerName.endsWith('.md') || lowerName.endsWith('.csv') || lowerName.endsWith('.json')) {
         contentText = await file.text();
       } else {
-        // Para PDF/DOCX sem parser externo, extrai trechos legíveis UTF-8 ou registra metadado
         const buf = Buffer.from(await file.arrayBuffer());
-        const printable = buf.toString('utf8').replace(/[^\x20-\x7EÀ-ÿ\n\r\t]/g, ' ').replace(/\s{3,}/g, ' ').trim();
-        contentText = printable.slice(0, 12000) || `Documento indexado: ${title} (${fileSize})`;
+        const geminiOcr = await extractDocumentTextWithGemini({
+          fileBuffer: buf,
+          mimeType: file.type || (lowerName.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream'),
+          fileName: file.name,
+        }).catch(() => ({ configured: false, extractedText: '', detectedExpiryDate: null }));
+
+        if (geminiOcr.extractedText) {
+          contentText = geminiOcr.extractedText.slice(0, 50000);
+        } else {
+          const printable = buf.toString('utf8').replace(/[^\x20-\x7EÀ-ÿ\n\r\t]/g, ' ').replace(/\s{3,}/g, ' ').trim();
+          contentText = printable.slice(0, 12000) || `Documento indexado: ${title} (${fileSize})`;
+        }
       }
     } else {
       const body = await req.json();

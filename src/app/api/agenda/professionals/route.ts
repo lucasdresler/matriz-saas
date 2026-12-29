@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/db';
 import { ensureAgendaTables } from '@/lib/agenda-db';
 import { syncProfessionalToScheduler } from '@/lib/scheduler-sync';
+import { getOrganizationEntitlements } from '@/lib/plan-entitlements';
 import {
   AuthError,
   assertSessionAndOrganization,
@@ -71,6 +72,26 @@ export async function POST(req: NextRequest) {
         }
         profId = updRes.rows[0].id;
       } else {
+        const entitlements = await getOrganizationEntitlements(orgId);
+        if (entitlements && entitlements.isTrialExpired) {
+          return { quotaError: 'Período de testes expirado. Assine um plano para cadastrar profissionais.', statusCode: 403 as const };
+        }
+        const limit = entitlements?.quotas.professionalsLimit ?? 1;
+        if (!entitlements?.isMaster) {
+          const countRes = await client.query(
+            `SELECT COUNT(*)::int AS total
+             FROM professionals
+             WHERE organization_id = $1 AND COALESCE(is_active, true) = true;`,
+            [orgId]
+          );
+          const totalActive = Number(countRes.rows[0]?.total ?? 0);
+          if (totalActive >= limit) {
+            return {
+              quotaError: `Limite do plano atingido: máximo de ${limit} profissional(is) ativo(s). Faça upgrade para adicionar mais.`,
+              statusCode: 403 as const,
+            };
+          }
+        }
         const insRes = await client.query(
           `INSERT INTO professionals (
              organization_id, name, specialty, phone, email,
@@ -136,7 +157,10 @@ export async function POST(req: NextRequest) {
       return { notFound: false as const, profId, serviceNames };
     });
 
-    if (txResult.notFound) {
+    if ('quotaError' in txResult && txResult.quotaError) {
+      return NextResponse.json({ error: txResult.quotaError }, { status: txResult.statusCode || 403 });
+    }
+    if ('notFound' in txResult && txResult.notFound) {
       return NextResponse.json({ error: 'Profissional não encontrado neste workspace' }, { status: 404 });
     }
 

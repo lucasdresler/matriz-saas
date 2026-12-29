@@ -18,6 +18,7 @@ import {
   registerWorkerShutdown,
   unregisterWorkerShutdown,
 } from '@/lib/workers/shutdown-coordinator';
+import { startModulesAutomationScheduler } from '@/lib/workers/modules-automation-worker';
 
 /**
  * Trabalhador do Transactional Outbox para efeitos externos de eventos Asaas.
@@ -426,6 +427,7 @@ export function startAsaasOutboxScheduler(): void {
   intervalId = setInterval(tick, intervalMs);
   started = true;
   setupShutdownHandlers();
+  startModulesAutomationScheduler();
 
   log({
     service: 'asaas-outbox-worker',

@@ -47,6 +47,12 @@ export interface AsaasSubscriptionInput {
   creditCardHolderInfo?: AsaasCreditCardHolderInfo;
 }
 
+export interface AsaasSplitRule {
+  walletId: string;
+  fixedValue?: number;
+  percentualValue?: number;
+}
+
 export interface AsaasPaymentInput {
   customer: string;
   billingType: 'PIX' | 'BOLETO' | 'UNDEFINED';
@@ -54,6 +60,28 @@ export interface AsaasPaymentInput {
   dueDate: string;
   description: string;
   externalReference?: string;
+  split?: AsaasSplitRule[];
+}
+
+export interface AsaasSubaccountInput {
+  name: string;
+  email: string;
+  cpfCnpj: string;
+  mobilePhone: string;
+  incomeValue?: number;
+  address?: string;
+  addressNumber?: string;
+  province?: string;
+  postalCode?: string;
+  companyType?: 'MEI' | 'LIMITED' | 'INDIVIDUAL' | 'ASSOCIATION';
+  birthDate?: string;
+}
+
+export interface AsaasSubaccountResponse {
+  id: string;
+  walletId: string;
+  apiKey: string;
+  accountNumber?: { agency?: string; account?: string; accountDigit?: string };
 }
 
 interface AsaasCustomerRecord {
@@ -90,10 +118,20 @@ export class AsaasService {
   private baseUrl: string;
   private isConfigured: boolean;
 
-  constructor() {
-    this.apiKey = '';
-    this.baseUrl = 'https://sandbox.asaas.com/api/v3';
-    this.isConfigured = false;
+  constructor(customCredentials?: { apiKey: string; environment?: 'sandbox' | 'production' }) {
+    if (customCredentials?.apiKey) {
+      this.apiKey = customCredentials.apiKey;
+      const env = customCredentials.environment || process.env.ASAAS_ENVIRONMENT || 'sandbox';
+      this.baseUrl =
+        env === 'production'
+          ? 'https://api.asaas.com/v3'
+          : 'https://sandbox.asaas.com/api/v3';
+      this.isConfigured = true;
+    } else {
+      this.apiKey = '';
+      this.baseUrl = 'https://sandbox.asaas.com/api/v3';
+      this.isConfigured = false;
+    }
   }
 
   private ensureConfigured(): void {
@@ -218,16 +256,20 @@ export class AsaasService {
    * Cria uma cobrança avulsa (usado para PIX dinâmico ou Boleto inicial)
    */
   async createPayment(input: AsaasPaymentInput): Promise<AsaasPaymentResponse> {
+    const bodyPayload: Record<string, unknown> = {
+      customer: input.customer,
+      billingType: input.billingType,
+      value: input.value,
+      dueDate: input.dueDate,
+      description: input.description,
+      externalReference: input.externalReference,
+    };
+    if (Array.isArray(input.split) && input.split.length > 0) {
+      bodyPayload.split = input.split;
+    }
     return this.request<AsaasPaymentResponse>('/payments', {
       method: 'POST',
-      body: JSON.stringify({
-        customer: input.customer,
-        billingType: input.billingType,
-        value: input.value,
-        dueDate: input.dueDate,
-        description: input.description,
-        externalReference: input.externalReference,
-      }),
+      body: JSON.stringify(bodyPayload),
     });
   }
 
@@ -253,6 +295,65 @@ export class AsaasService {
    */
   async getPayment(paymentId: string): Promise<AsaasPaymentResponse> {
     return this.request<AsaasPaymentResponse>(`/payments/${paymentId}`);
+  }
+
+  /**
+   * Cria uma subconta White-Label no Asaas para que uma organização emita cobranças Pix/Boleto próprias
+   */
+  async createSubaccount(input: AsaasSubaccountInput): Promise<AsaasSubaccountResponse> {
+    const cleanCpfCnpj = input.cpfCnpj.replace(/\D/g, '');
+    const cleanPhone = input.mobilePhone.replace(/\D/g, '');
+    const payload: Record<string, unknown> = {
+      name: input.name,
+      email: input.email,
+      cpfCnpj: cleanCpfCnpj,
+      mobilePhone: cleanPhone,
+      incomeValue: input.incomeValue ?? 5000,
+    };
+    if (input.address) payload.address = input.address;
+    if (input.addressNumber) payload.addressNumber = input.addressNumber;
+    if (input.province) payload.province = input.province;
+    if (input.postalCode) payload.postalCode = input.postalCode.replace(/\D/g, '');
+    if (cleanCpfCnpj.length === 14 && input.companyType) {
+      payload.companyType = input.companyType;
+    } else if (cleanCpfCnpj.length === 11 && input.birthDate) {
+      payload.birthDate = input.birthDate;
+    }
+    return this.request<AsaasSubaccountResponse>('/accounts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  /**
+   * Registra um webhook na subconta (ou conta) Asaas para atualização em tempo real das faturas
+   */
+  async registerWebhook(params: {
+    name: string;
+    url: string;
+    email: string;
+    authToken: string;
+  }): Promise<{ id?: string }> {
+    return this.request<{ id?: string }>('/webhooks', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: params.name,
+        url: params.url,
+        email: params.email,
+        enabled: true,
+        interrupted: false,
+        apiVersion: 3,
+        authToken: params.authToken,
+        sendType: 'SEQUENTIALLY',
+        events: [
+          'PAYMENT_CREATED',
+          'PAYMENT_CONFIRMED',
+          'PAYMENT_RECEIVED',
+          'PAYMENT_OVERDUE',
+          'PAYMENT_REFUNDED',
+        ],
+      }),
+    });
   }
 }
 

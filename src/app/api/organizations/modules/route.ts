@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { assertSession, authErrorResponse } from '@/lib/authz';
+import { getOrganizationEntitlements } from '@/lib/plan-entitlements';
 
 const ALLOWED_MODULES = new Set([
   'agenda',
@@ -58,10 +59,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Permissão negada para gerenciar módulos desta organização.' }, { status: 403 });
     }
 
-    // Regra dos 14 dias: se a conta for de teste e já tiver passado de 14 dias, não permite ativar novos módulos
+    // Regra de acesso:
+    // 1. Clientes pagantes (assinatura ativa) NÃO ficam bloqueados após 14 dias.
+    // 2. Trials expirados (> 14 dias sem assinatura ativa) ficam bloqueados.
+    // 3. Não-super_admins não podem habilitar módulos fora do plano contratado.
+    const entitlements = await getOrganizationEntitlements(orgId);
+    const isActiveSubscriber = Boolean(entitlements?.isActiveSubscriber);
     const orgCreatedAt = new Date(org.created_at);
     const diffDays = (Date.now() - orgCreatedAt.getTime()) / (1000 * 60 * 60 * 24);
-    const isTrialExpired = diffDays >= 14;
+    const isTrialExpired = !isActiveSubscriber && (entitlements ? entitlements.isTrialExpired : diffDays >= 14);
 
     if (isTrialExpired && !isSuperAdmin && org.slug !== 'alllogic') {
       const expirationDate = new Date(orgCreatedAt.getTime() + 14 * 24 * 60 * 60 * 1000);
@@ -69,6 +75,22 @@ export async function POST(request: NextRequest) {
         error: `O período de testes gratuito de 14 dias encerrou em ${expirationDate.toLocaleDateString('pt-BR')}. Acesse os Planos para contratar uma assinatura definitiva.`,
         expired: true,
       }, { status: 403 });
+    }
+
+    if (
+      enabled &&
+      !isSuperAdmin &&
+      org.slug !== 'alllogic' &&
+      entitlements &&
+      !entitlements.allowedModules.includes(modKey)
+    ) {
+      return NextResponse.json(
+        {
+          error: `O módulo '${modKey}' não faz parte do plano atual (${entitlements.planName || entitlements.category}). Faça upgrade para desbloquear.`,
+          upgradeRequired: true,
+        },
+        { status: 403 }
+      );
     }
 
     // Determina a lista base de módulos

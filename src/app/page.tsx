@@ -141,17 +141,39 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
   const [atendeSubTab, setAtendeSubTab] = useState<'chat' | 'whatsapp'>('chat');
 
-  // Estados do Agillex GED (Documentos reais em PostgreSQL)
+  // Estados do Agillex GED (Documentos reais em PostgreSQL/Volume + Assinatura)
   const [gedDocuments, setGedDocuments] = useState<GedDocument[]>([]);
+  const [gedStorageUsedBytes, setGedStorageUsedBytes] = useState(0);
+  const [gedStorageLimitBytes, setGedStorageLimitBytes] = useState(100 * 1024 * 1024 * 1024);
   const [gedUploading, setGedUploading] = useState(false);
   const [gedCategoryUpload, setGedCategoryUpload] = useState<'contrato' | 'certidao' | 'nota_fiscal' | 'laudo' | 'outro'>('contrato');
   const [gedExpiresUpload, setGedExpiresUpload] = useState('');
   const [gedSearch, setGedSearch] = useState('');
   const [gedCategoryFilter, setGedCategoryFilter] = useState<'todos' | 'contrato' | 'certidao' | 'nota_fiscal' | 'laudo'>('todos');
 
-  // Estados do Agillex Cobrança (Régua Inteligente Asaas Pix)
+  // Estados do Agillex Cobrança (Subconta Asaas, Faturas Reais & Métricas)
   const [cobrancaRules, setCobrancaRules] = useState<CobrancaRule[]>([]);
   const [cobrancaLogs, setCobrancaLogs] = useState<CobrancaNotificationLog[]>([]);
+  const [cobrancaInvoices, setCobrancaInvoices] = useState<any[]>([]);
+  const [cobrancaSubaccount, setCobrancaSubaccount] = useState<{ connected: boolean; asaasAccountId?: string; walletId?: string; cpfCnpj?: string }>({ connected: false });
+  const [cobrancaMetrics, setCobrancaMetrics] = useState<{ monitoredCount: number; liquidationRatePct: number; recoveredMonthAmount: number; overdueRatePct: number }>({
+    monitoredCount: 0,
+    liquidationRatePct: 0,
+    recoveredMonthAmount: 0,
+    overdueRatePct: 0,
+  });
+  const [subAccName, setSubAccName] = useState('');
+  const [subAccEmail, setSubAccEmail] = useState('');
+  const [subAccDoc, setSubAccDoc] = useState('');
+  const [subAccPhone, setSubAccPhone] = useState('');
+  const [subAccLoading, setSubAccLoading] = useState(false);
+  const [invCustomerName, setInvCustomerName] = useState('');
+  const [invCustomerPhone, setInvCustomerPhone] = useState('');
+  const [invCustomerDoc, setInvCustomerDoc] = useState('');
+  const [invDescription, setInvDescription] = useState('');
+  const [invAmount, setInvAmount] = useState('');
+  const [invDueDate, setInvDueDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [invCreating, setInvCreating] = useState(false);
   const [simName, setSimName] = useState('');
   const [simPhone, setSimPhone] = useState('');
   const [simValue, setSimValue] = useState('');
@@ -160,7 +182,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
   const [simLoading, setSimLoading] = useState(false);
   const [simResult, setSimResult] = useState<{ success: boolean; text?: string } | null>(null);
 
-  // Estados do Agillex Reputação (Acelerador Google 5★)
+  // Estados do Agillex Reputação (Métricas Reais + NPS + Gemini)
   const [reputacaoConfig, setReputacaoConfig] = useState<ReputacaoConfig>({
     businessName: 'Minha Empresa',
     googleReviewUrl: '',
@@ -169,6 +191,21 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
     autoAiReply: true,
   });
   const [reputacaoFeedbacks, setReputacaoFeedbacks] = useState<ReputacaoFeedback[]>([]);
+  const [reputacaoMetrics, setReputacaoMetrics] = useState<{
+    answeredTotal: number;
+    fiveStarCount: number;
+    answeredThisMonth: number;
+    promotersPct: number;
+    detractorsCount: number;
+    averageRating: number;
+  }>({
+    answeredTotal: 0,
+    fiveStarCount: 0,
+    answeredThisMonth: 0,
+    promotersPct: 0,
+    detractorsCount: 0,
+    averageRating: 0,
+  });
   const [repSimRating, setRepSimRating] = useState<number>(5);
   const [repSimName, setRepSimName] = useState('');
   const [repSimPhone, setRepSimPhone] = useState('');
@@ -334,7 +371,15 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
   const [kanbanSearch, setKanbanSearch] = useState('');
   const [newLeadModalOpen, setNewLeadModalOpen] = useState(false);
   const [qrCodeRefreshing, setQrCodeRefreshing] = useState(false);
-  const [qrCounter, setQrCounter] = useState(1);
+  const [evoStatus, setEvoStatus] = useState<{
+    configured: boolean;
+    instanceName: string;
+    state: 'open' | 'connecting' | 'close' | 'not_found' | 'unconfigured';
+    qrCodeBase64?: string | null;
+    pairingCode?: string | null;
+    webhookConfigured: boolean;
+    lastError?: string;
+  } | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [mobileChatView, setMobileChatView] = useState<'list' | 'chat'>('list');
   const [moduleModalOpen, setModuleModalOpen] = useState(false);
@@ -557,6 +602,9 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
         if (d?.success) {
           if (Array.isArray(d.rules)) setCobrancaRules(d.rules);
           if (Array.isArray(d.logs)) setCobrancaLogs(d.logs);
+          if (Array.isArray(d.invoices)) setCobrancaInvoices(d.invoices);
+          if (d.subaccount) setCobrancaSubaccount(d.subaccount);
+          if (d.metrics) setCobrancaMetrics(d.metrics);
         }
       })
       .catch(() => {});
@@ -566,12 +614,23 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
         if (d?.success) {
           if (d.config) setReputacaoConfig(d.config);
           if (Array.isArray(d.feedbacks)) setReputacaoFeedbacks(d.feedbacks);
+          if (d.metrics) setReputacaoMetrics(d.metrics);
         }
       })
       .catch(() => {});
     fetch(`/api/ged?orgId=${q}`)
       .then((r) => r.json())
-      .then((d) => { if (d?.success && Array.isArray(d.documents)) setGedDocuments(d.documents); })
+      .then((d) => {
+        if (d?.success && Array.isArray(d.documents)) {
+          setGedDocuments(d.documents);
+          if (typeof d.storageUsedBytes === 'number') setGedStorageUsedBytes(d.storageUsedBytes);
+          if (typeof d.storageLimitBytes === 'number') setGedStorageLimitBytes(d.storageLimitBytes);
+        }
+      })
+      .catch(() => {});
+    fetch(`/api/whatsapp/instance?orgId=${q}`)
+      .then((r) => r.json())
+      .then((d) => { if (d?.success) setEvoStatus(d); })
       .catch(() => {});
   }, [workspaceReady, activeOrgId]);
 
@@ -1473,13 +1532,124 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
     }
   };
 
-  // Simular recarregamento de QR Code do WhatsApp
-  const handleRefreshQr = () => {
+  // Conexão real de WhatsApp via Evolution API (/api/whatsapp/instance)
+  const handleRefreshQr = async () => {
+    if (!activeOrgId) return;
     setQrCodeRefreshing(true);
-    setTimeout(() => {
-      setQrCounter((c) => c + 1);
+    try {
+      const res = await fetch('/api/whatsapp/instance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orgId: activeOrgId, action: 'connect' }),
+      });
+      const data = await res.json();
+      setEvoStatus(data);
+    } catch {
+      // erro de rede silencioso; estado anterior preservado
+    } finally {
       setQrCodeRefreshing(false);
-    }, 800);
+    }
+  };
+
+  const handleDisconnectWhatsapp = async () => {
+    if (!activeOrgId || !confirm('Deseja desconectar esta instância WhatsApp?')) return;
+    setQrCodeRefreshing(true);
+    try {
+      const res = await fetch('/api/whatsapp/instance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orgId: activeOrgId, action: 'disconnect' }),
+      });
+      const data = await res.json();
+      if (data?.success) {
+        setEvoStatus((prev) => (prev ? { ...prev, state: 'close', qrCodeBase64: null } : prev));
+      }
+    } finally {
+      setQrCodeRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!activeOrgId || activeTab !== 'livechat' || atendeSubTab !== 'whatsapp') return;
+    const poll = () => {
+      fetch(`/api/whatsapp/instance?orgId=${encodeURIComponent(activeOrgId)}`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.success) {
+            setEvoStatus((prev) => ({ ...d, qrCodeBase64: d.state === 'open' ? null : (prev?.qrCodeBase64 ?? null) }));
+          }
+        })
+        .catch(() => {});
+    };
+    const timer = setInterval(poll, 5000);
+    return () => clearInterval(timer);
+  }, [activeOrgId, activeTab, atendeSubTab]);
+
+  const handleCreateAsaasSubaccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeOrgId) return;
+    setSubAccLoading(true);
+    try {
+      const res = await fetch('/api/cobranca/subaccount', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orgId: activeOrgId,
+          mode: 'create_subaccount',
+          name: subAccName || currentOrg.name,
+          email: subAccEmail,
+          cpfCnpj: subAccDoc,
+          mobilePhone: subAccPhone,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.success) {
+        setCobrancaSubaccount(data.subaccount);
+        alert('Subconta Asaas ativada e webhook configurado!');
+      } else {
+        alert(data?.error || 'Não foi possível criar subconta Asaas.');
+      }
+    } finally {
+      setSubAccLoading(false);
+    }
+  };
+
+  const handleCreateCobrancaInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeOrgId) return;
+    setInvCreating(true);
+    try {
+      const res = await fetch('/api/cobranca/invoices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orgId: activeOrgId,
+          customerName: invCustomerName,
+          customerPhone: invCustomerPhone,
+          customerCpfCnpj: invCustomerDoc,
+          description: invDescription,
+          amount: parseFloat(invAmount.replace(',', '.')),
+          dueDate: invDueDate,
+          billingType: 'PIX',
+          sendWhatsApp: true,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.success && data.invoice) {
+        setCobrancaInvoices((prev) => [data.invoice, ...prev]);
+        setCobrancaMetrics((prev) => ({ ...prev, monitoredCount: prev.monitoredCount + 1 }));
+        setInvCustomerName('');
+        setInvCustomerPhone('');
+        setInvCustomerDoc('');
+        setInvDescription('');
+        setInvAmount('');
+        alert(data.whatsappDelivered ? 'Cobrança Pix criada no Asaas e enviada no WhatsApp!' : 'Cobrança Pix criada no Asaas com sucesso!');
+      } else {
+        alert(data?.error || 'Falha ao gerar cobrança Pix.');
+      }
+    } finally {
+      setInvCreating(false);
+    }
   };
 
   // KPIs calculados
@@ -2875,12 +3045,35 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                       <div>
                         <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#fff' }}>Conexão de WhatsApp (Evolution API)</h3>
                         <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                          Conecte o número de WhatsApp da empresa <strong>{currentOrg.name}</strong> lendo o QR Code abaixo com seu celular.
+                          Conecte o número de WhatsApp da empresa <strong>{currentOrg.name}</strong> ({evoStatus?.instanceName || `agillex-${currentOrg.slug}`}) lendo o QR Code abaixo com seu celular.
                         </p>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(16, 185, 129, 0.15)', color: '#34D399', padding: '4px 10px', borderRadius: '99px', fontSize: '0.75rem', fontWeight: 600 }}>
-                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#10B981' }} />
-                        Instância Conectada
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          background: evoStatus?.state === 'open' ? 'rgba(16, 185, 129, 0.15)' : evoStatus?.state === 'connecting' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                          color: evoStatus?.state === 'open' ? '#34D399' : evoStatus?.state === 'connecting' ? '#FBBF24' : '#F87171',
+                          padding: '4px 10px',
+                          borderRadius: '99px',
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: '8px',
+                            height: '8px',
+                            borderRadius: '50%',
+                            backgroundColor: evoStatus?.state === 'open' ? '#10B981' : evoStatus?.state === 'connecting' ? '#F59E0B' : '#EF4444',
+                          }}
+                        />
+                        {evoStatus?.state === 'open'
+                          ? 'Instância Conectada'
+                          : evoStatus?.state === 'connecting'
+                            ? 'Aguardando Leitura do QR Code'
+                            : 'Desconectada'}
                       </div>
                     </div>
 
@@ -2888,8 +3081,8 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
                         <div
                           style={{
-                            width: '210px',
-                            height: '210px',
+                            width: '220px',
+                            height: '220px',
                             backgroundColor: '#fff',
                             borderRadius: '12px',
                             padding: '12px',
@@ -2903,33 +3096,70 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                           {qrCodeRefreshing ? (
                             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', color: '#090D16' }}>
                               <RefreshCw size={24} className="live-indicator" />
-                              <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>Atualizando QR Code...</span>
+                              <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>Consultando Evolution API...</span>
+                            </div>
+                          ) : evoStatus?.state === 'open' ? (
+                            <div style={{ textAlign: 'center', color: '#065F46', padding: '12px' }}>
+                              <CheckCircle2 size={48} color="#10B981" style={{ margin: '0 auto 8px' }} />
+                              <div style={{ fontSize: '0.85rem', fontWeight: 700 }}>WhatsApp Conectado</div>
+                              <div style={{ fontSize: '0.72rem', color: '#047857', marginTop: '4px' }}>{evoStatus.instanceName}</div>
+                            </div>
+                          ) : evoStatus?.qrCodeBase64 ? (
+                            <div style={{ textAlign: 'center' }}>
+                              <img
+                                src={evoStatus.qrCodeBase64}
+                                alt="QR Code WhatsApp Evolution API"
+                                style={{ width: '185px', height: '185px', objectFit: 'contain' }}
+                              />
+                              {evoStatus.pairingCode && (
+                                <div style={{ fontSize: '0.68rem', color: '#0F172A', fontWeight: 700, marginTop: '2px' }}>
+                                  Código: {evoStatus.pairingCode}
+                                </div>
+                              )}
                             </div>
                           ) : (
-                            <div style={{ textAlign: 'center' }}>
-                              <svg viewBox="0 0 100 100" width="170" height="170">
-                                <rect width="100" height="100" fill="#fff" />
-                                <path d="M10 10h30v30h-30z M50 10h10v10h-10z M70 10h20v20h-20z M20 20h10v10h-10z M80 20h10v10h-10z M10 60h30v30h-30z M20 70h10v10h-10z M50 50h20v10h-20z M80 50h10v20h-10z M50 70h10v20h-10z M70 80h20v10h-20z" fill="#000" />
-                              </svg>
-                              <div style={{ fontSize: '0.65rem', color: '#555', fontWeight: 600, marginTop: '4px' }}>
-                                Código #{qrCounter} · Expira em 45s
+                            <div style={{ textAlign: 'center', color: '#334155', padding: '12px' }}>
+                              <QrCode size={44} color="#64748B" style={{ margin: '0 auto 8px' }} />
+                              <div style={{ fontSize: '0.75rem', fontWeight: 600 }}>
+                                {evoStatus?.lastError || 'Clique abaixo para gerar o QR Code oficial desta empresa.'}
                               </div>
                             </div>
                           )}
                         </div>
-                        <button
-                          onClick={handleRefreshQr}
-                          style={{
-                            fontSize: '0.76rem',
-                            color: '#34D399',
-                            fontWeight: 600,
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                          }}
-                        >
-                          <RefreshCw size={14} /> Gerar Novo QR Code
-                        </button>
+                        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                          <button
+                            onClick={handleRefreshQr}
+                            disabled={qrCodeRefreshing}
+                            style={{
+                              fontSize: '0.78rem',
+                              color: '#34D399',
+                              fontWeight: 700,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              background: 'transparent',
+                              border: 'none',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <RefreshCw size={14} /> {evoStatus?.state === 'open' ? 'Verificar Conexão' : 'Gerar Novo QR Code'}
+                          </button>
+                          {evoStatus?.state === 'open' && (
+                            <button
+                              onClick={handleDisconnectWhatsapp}
+                              style={{
+                                fontSize: '0.75rem',
+                                color: '#F87171',
+                                fontWeight: 600,
+                                background: 'transparent',
+                                border: 'none',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Desconectar
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -4251,10 +4481,10 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                     <Receipt size={18} style={{ color: '#2563EB' }} />
                   </div>
                   <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em' }}>
-                    {cobrancaLogs.length}
+                    {cobrancaMetrics.monitoredCount}
                   </div>
                   <div style={{ fontSize: '0.74rem', color: '#1D4ED8', marginTop: '6px', fontWeight: 700 }}>
-                    {cobrancaLogs.length > 0 ? `↑ ${cobrancaLogs.length} monitoradas via régua` : 'Nenhuma fatura pendente'}
+                    {cobrancaMetrics.monitoredCount > 0 ? `${cobrancaMetrics.monitoredCount} cobranças/logs ativos` : 'Nenhuma fatura pendente'}
                   </div>
                 </div>
 
@@ -4272,10 +4502,10 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                     <BadgePercent size={18} style={{ color: '#059669' }} />
                   </div>
                   <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#059669', letterSpacing: '-0.02em' }}>
-                    0%
+                    {cobrancaMetrics.liquidationRatePct}%
                   </div>
                   <div style={{ fontSize: '0.74rem', color: '#047857', marginTop: '6px', fontWeight: 700 }}>
-                    Aguardando liquidações
+                    {cobrancaMetrics.liquidationRatePct > 0 ? 'Liquidação via Asaas' : 'Aguardando liquidações'}
                   </div>
                 </div>
 
@@ -4289,11 +4519,11 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: 600 }}>Recuperado no Mês</span>
+                    <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: 600 }}>Recebido / Recuperado</span>
                     <TrendingUp size={18} style={{ color: '#059669' }} />
                   </div>
                   <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em' }}>
-                    R$ 0,00
+                    R$ {cobrancaMetrics.recoveredMonthAmount.toFixed(2).replace('.', ',')}
                   </div>
                   <div style={{ fontSize: '0.74rem', color: '#047857', marginTop: '6px', fontWeight: 700 }}>
                     Sem protesto ou desgaste
@@ -4310,15 +4540,82 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: 600 }}>Queda na Inadimplência</span>
+                    <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: 600 }}>Taxa de Atraso</span>
                     <ShieldCheck size={18} style={{ color: '#D97706' }} />
                   </div>
                   <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#D97706', letterSpacing: '-0.02em' }}>
-                    0%
+                    {cobrancaMetrics.overdueRatePct}%
                   </div>
                   <div style={{ fontSize: '0.74rem', color: '#B45309', marginTop: '6px', fontWeight: 700 }}>
-                    Monitoramento ativo
+                    Monitoramento automático D-2/D0/D+2
                   </div>
+                </div>
+              </div>
+
+              {/* Subconta Asaas & Emissão Real de Cobranças Pix */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '20px' }}>
+                <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #CBD5E1', padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#0F172A', margin: 0 }}>
+                      1. Subconta Asaas da Empresa (Recebimentos)
+                    </h3>
+                    <span style={{ fontSize: '0.72rem', padding: '3px 10px', borderRadius: '99px', fontWeight: 700, backgroundColor: cobrancaSubaccount.connected ? '#D1FAE5' : '#FEF3C7', color: cobrancaSubaccount.connected ? '#065F46' : '#92400E' }}>
+                      {cobrancaSubaccount.connected ? 'Subconta Ativa' : 'Pendente Ativação'}
+                    </span>
+                  </div>
+                  {cobrancaSubaccount.connected ? (
+                    <div style={{ fontSize: '0.82rem', color: '#334155', lineHeight: '1.6', backgroundColor: '#F8FAFC', padding: '12px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
+                      <div><strong>Account ID:</strong> {cobrancaSubaccount.asaasAccountId || 'Integrado'}</div>
+                      <div><strong>Wallet ID:</strong> {cobrancaSubaccount.walletId || 'Configurada'}</div>
+                      <div><strong>Taxa por Pix liquidado:</strong> R$ 1,99 (Split AllLogic Pay)</div>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleCreateAsaasSubaccount} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      <p style={{ fontSize: '0.78rem', color: '#475569', margin: 0 }}>
+                        Crie sua subconta Asaas automática (`/v3/accounts`) para gerar faturas Pix reais e receber diretamente.
+                      </p>
+                      <input required value={subAccName} onChange={(e) => setSubAccName(e.target.value)} placeholder={`Razão Social / Nome (${currentOrg.name})`} style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', color: '#0F172A', fontSize: '0.82rem' }} />
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <input required type="email" value={subAccEmail} onChange={(e) => setSubAccEmail(e.target.value)} placeholder="E-mail financeiro" style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', color: '#0F172A', fontSize: '0.82rem' }} />
+                        <input required value={subAccDoc} onChange={(e) => setSubAccDoc(e.target.value)} placeholder="CPF ou CNPJ" style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', color: '#0F172A', fontSize: '0.82rem' }} />
+                      </div>
+                      <input required value={subAccPhone} onChange={(e) => setSubAccPhone(e.target.value)} placeholder="Celular com DDD" style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', color: '#0F172A', fontSize: '0.82rem' }} />
+                      <button type="submit" disabled={subAccLoading} style={{ padding: '9px 14px', borderRadius: '8px', backgroundColor: '#059669', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer', fontSize: '0.82rem' }}>
+                        {subAccLoading ? 'Criando Subconta Asaas...' : 'Ativar Subconta Asaas'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+
+                <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #CBD5E1', padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#0F172A', margin: 0 }}>
+                    2. Emitir Cobrança Pix Real + Envio WhatsApp
+                  </h3>
+                  <form onSubmit={handleCreateCobrancaInvoice} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <input required value={invCustomerName} onChange={(e) => setInvCustomerName(e.target.value)} placeholder="Nome do Cliente" style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', color: '#0F172A', fontSize: '0.82rem' }} />
+                      <input required value={invCustomerDoc} onChange={(e) => setInvCustomerDoc(e.target.value)} placeholder="CPF/CNPJ do Cliente" style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', color: '#0F172A', fontSize: '0.82rem' }} />
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+                      <input required value={invCustomerPhone} onChange={(e) => setInvCustomerPhone(e.target.value)} placeholder="WhatsApp DDD" style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', color: '#0F172A', fontSize: '0.82rem' }} />
+                      <input required value={invAmount} onChange={(e) => setInvAmount(e.target.value)} placeholder="Valor (ex: 150.00)" style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', color: '#0F172A', fontSize: '0.82rem' }} />
+                      <input required type="date" value={invDueDate} onChange={(e) => setInvDueDate(e.target.value)} style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', color: '#0F172A', fontSize: '0.82rem' }} />
+                    </div>
+                    <input required value={invDescription} onChange={(e) => setInvDescription(e.target.value)} placeholder="Descrição da cobrança" style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', color: '#0F172A', fontSize: '0.82rem' }} />
+                    <button type="submit" disabled={invCreating} style={{ padding: '9px 14px', borderRadius: '8px', backgroundColor: '#2563EB', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer', fontSize: '0.82rem' }}>
+                      {invCreating ? 'Gerando Pix Asaas...' : 'Gerar Pix Real & Enviar no WhatsApp'}
+                    </button>
+                  </form>
+                  {cobrancaInvoices.length > 0 && (
+                    <div style={{ marginTop: '4px', maxHeight: '150px', overflowY: 'auto', fontSize: '0.78rem', borderTop: '1px solid #E2E8F0', paddingTop: '8px' }}>
+                      {cobrancaInvoices.slice(0, 5).map((inv) => (
+                        <div key={inv.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px dashed #E2E8F0', color: '#1E293B' }}>
+                          <span>{inv.customerName} — R$ {Number(inv.amount).toFixed(2).replace('.', ',')} ({inv.dueDate})</span>
+                          <span style={{ fontWeight: 700, color: inv.status === 'paid' ? '#059669' : '#D97706' }}>{inv.status.toUpperCase()}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -4885,10 +5182,10 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                     <Star size={18} style={{ color: '#FBBF24' }} />
                   </div>
                   <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#FBBF24', letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    4.9 <span style={{ fontSize: '1.1rem', color: '#F59E0B' }}>★★★★★</span>
+                    {reputacaoMetrics.answeredTotal > 0 ? reputacaoMetrics.averageRating.toFixed(1) : '—'} <span style={{ fontSize: '1.1rem', color: '#F59E0B' }}>★★★★★</span>
                   </div>
                   <div style={{ fontSize: '0.74rem', color: '#10B981', marginTop: '6px', fontWeight: 600 }}>
-                    ★ Reputação de Alta Autoridade
+                    {reputacaoMetrics.answeredTotal > 0 ? `${reputacaoMetrics.answeredTotal} avaliações coletadas` : 'Aguardando primeiras respostas NPS'}
                   </div>
                 </div>
 
@@ -4901,14 +5198,14 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Avaliações 5★ Google</span>
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Avaliações 5★ Coletadas</span>
                     <Award size={18} style={{ color: '#10B981' }} />
                   </div>
                   <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#fff', letterSpacing: '-0.02em' }}>
-                    124
+                    {reputacaoMetrics.fiveStarCount}
                   </div>
                   <div style={{ fontSize: '0.74rem', color: '#10B981', marginTop: '6px', fontWeight: 600 }}>
-                    ↑ +38 avaliações neste mês
+                    ↑ +{reputacaoMetrics.answeredThisMonth} respondidas neste mês
                   </div>
                 </div>
 
@@ -4925,10 +5222,10 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                     <TrendingUp size={18} style={{ color: '#60A5FA' }} />
                   </div>
                   <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#60A5FA', letterSpacing: '-0.02em' }}>
-                    89.4%
+                    {reputacaoMetrics.promotersPct}%
                   </div>
                   <div style={{ fontSize: '0.74rem', color: '#60A5FA', marginTop: '6px', fontWeight: 600 }}>
-                    Respostas via WhatsApp
+                    Respostas via WhatsApp e Link NPS
                   </div>
                 </div>
 
@@ -4945,10 +5242,10 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                     <Shield size={18} style={{ color: '#A78BFA' }} />
                   </div>
                   <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#C4B5FD', letterSpacing: '-0.02em' }}>
-                    11
+                    {reputacaoMetrics.detractorsCount}
                   </div>
                   <div style={{ fontSize: '0.74rem', color: '#A78BFA', marginTop: '6px', fontWeight: 600 }}>
-                    100% resolvidos internamente
+                    Tratamento sigiloso interno (notas 1–3)
                   </div>
                 </div>
               </div>
@@ -5606,6 +5903,7 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                           const data = await res.json();
                           if (res.ok && data?.document) {
                             setGedDocuments((prev) => [data.document, ...prev]);
+                            setGedStorageUsedBytes((prev) => prev + Number(data.document.sizeBytes || file.size));
                             setGedExpiresUpload('');
                           } else {
                             alert(data?.error || 'Falha ao enviar documento.');
@@ -5625,11 +5923,20 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
                 <div style={{ backgroundColor: 'var(--bg-surface)', padding: '16px 20px', borderRadius: '12px', border: '1px solid var(--border-subtle)' }}>
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Armazenamento em Nuvem</span>
-                  <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '4px' }}>
-                    {gedDocuments.length} <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 400 }}>arquivos salvos</span>
+                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '4px' }}>
+                    {(gedStorageUsedBytes / (1024 * 1024)).toFixed(2)} MB{' '}
+                    <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 400 }}>
+                      / {Math.round(gedStorageLimitBytes / (1024 * 1024 * 1024))} GB
+                    </span>
                   </div>
                   <div style={{ width: '100%', height: '6px', backgroundColor: 'rgba(255, 255, 255, 0.08)', borderRadius: '99px', marginTop: '10px', overflow: 'hidden' }}>
-                    <div style={{ width: '3%', height: '100%', backgroundColor: '#38BDF8' }} />
+                    <div
+                      style={{
+                        width: `${Math.min(100, Math.max(2, (gedStorageUsedBytes / Math.max(1, gedStorageLimitBytes)) * 100))}%`,
+                        height: '100%',
+                        backgroundColor: '#38BDF8',
+                      }}
+                    />
                   </div>
                 </div>
 
@@ -5785,21 +6092,49 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                               </span>
                             </td>
                             <td style={{ padding: '14px 16px' }}>
-                              <span style={{ fontSize: '0.75rem', color: doc.whatsappSynced ? '#34D399' : 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <CheckCircle2 size={13} style={{ color: doc.whatsappSynced ? '#34D399' : 'var(--text-muted)' }} />
-                                {doc.whatsappSynced ? 'Sincronizado' : 'Manual'}
-                              </span>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                <span style={{ fontSize: '0.75rem', color: doc.whatsappSynced ? '#34D399' : 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                  <CheckCircle2 size={13} style={{ color: doc.whatsappSynced ? '#34D399' : 'var(--text-muted)' }} />
+                                  {doc.whatsappSynced ? 'Recebido WhatsApp' : 'Painel Web'}
+                                </span>
+                                {doc.signatureStatus === 'signed' ? (
+                                  <span style={{ fontSize: '0.68rem', color: '#10B981', fontWeight: 700 }}>
+                                    ✓ Assinado ({doc.signerName || 'Digital'})
+                                  </span>
+                                ) : doc.signatureStatus === 'pending' ? (
+                                  <span style={{ fontSize: '0.68rem', color: '#FBBF24', fontWeight: 600 }}>
+                                    ⏳ Aguardando assinatura
+                                  </span>
+                                ) : null}
+                              </div>
                             </td>
-                            <td style={{ padding: '14px 16px', textAlign: 'right', display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
+                            <td style={{ padding: '14px 16px', textAlign: 'right', display: 'flex', justifyContent: 'flex-end', gap: '6px', flexWrap: 'wrap' }}>
+                              <a
+                                href={`/api/ged/${encodeURIComponent(doc.id)}/download?orgId=${encodeURIComponent(activeOrgId)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{
+                                  padding: '5px 10px',
+                                  borderRadius: '6px',
+                                  backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                                  border: '1px solid rgba(16, 185, 129, 0.3)',
+                                  color: '#34D399',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 600,
+                                  textDecoration: 'none',
+                                }}
+                              >
+                                Baixar
+                              </a>
                               <button
                                 type="button"
-                                onClick={() => alert(`Documento: ${doc.title}\n\nTexto Extraído:\n${doc.ocrExtractedText || 'Sem texto extraído.'}`)}
+                                onClick={() => alert(`Documento: ${doc.title}\nSHA-256: ${doc.sha256Hash || 'N/D'}\n\nTexto Extraído:\n${doc.ocrExtractedText || 'Sem texto extraído.'}`)}
                                 style={{
                                   padding: '5px 10px',
                                   borderRadius: '6px',
                                   backgroundColor: 'rgba(56, 189, 248, 0.15)',
                                   border: '1px solid rgba(56, 189, 248, 0.3)',
-                                  color: '#0284C7',
+                                  color: '#38BDF8',
                                   fontSize: '0.72rem',
                                   fontWeight: 600,
                                   cursor: 'pointer',
@@ -5810,8 +6145,44 @@ export default function MatrizDashboard({ initialSlug }: { initialSlug?: string 
                               <button
                                 type="button"
                                 onClick={async () => {
+                                  const signerName = prompt('Nome completo do signatário:') || '';
+                                  if (!signerName.trim()) return;
+                                  const signerPhone = prompt('WhatsApp do signatário (com DDD):') || '';
+                                  if (!signerPhone.trim()) return;
+                                  const res = await fetch('/api/ged/sign', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ orgId: activeOrgId, documentId: doc.id, signerName: signerName.trim(), signerPhone: signerPhone.trim() }),
+                                  });
+                                  const d = await res.json();
+                                  if (res.ok && d?.signUrl) {
+                                    setGedDocuments((prev) => prev.map((x) => (x.id === doc.id ? { ...x, signatureStatus: 'pending', signatureToken: d.token } : x)));
+                                    alert(`${d.delivered ? 'Link enviado via WhatsApp!' : 'Link gerado com sucesso!'}\n\n${d.signUrl}`);
+                                  } else {
+                                    alert(d?.error || 'Erro ao enviar assinatura.');
+                                  }
+                                }}
+                                style={{
+                                  padding: '5px 10px',
+                                  borderRadius: '6px',
+                                  backgroundColor: 'rgba(139, 92, 246, 0.15)',
+                                  border: '1px solid rgba(139, 92, 246, 0.3)',
+                                  color: '#A78BFA',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Assinar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
                                   const r = await fetch(`/api/ged?id=${encodeURIComponent(doc.id)}&orgId=${encodeURIComponent(activeOrgId)}`, { method: 'DELETE' });
-                                  if (r.ok) setGedDocuments((prev) => prev.filter((d) => d.id !== doc.id));
+                                  if (r.ok) {
+                                    setGedDocuments((prev) => prev.filter((d) => d.id !== doc.id));
+                                    setGedStorageUsedBytes((prev) => Math.max(0, prev - Number(doc.sizeBytes || 0)));
+                                  }
                                 }}
                                 style={{
                                   padding: '5px 8px',

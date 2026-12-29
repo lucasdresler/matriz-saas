@@ -185,6 +185,30 @@ export default function AgendaModule({
   // Estado de salvamento das configurações
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsSavedToast, setSettingsSavedToast] = useState(false);
+  const [googleCalInfo, setGoogleCalInfo] = useState<{
+    oauthConfigured: boolean;
+    connected: boolean;
+    googleEmail: string | null;
+    feedUrl: string;
+  } | null>(null);
+  const [copiedFeed, setCopiedFeed] = useState(false);
+
+  useEffect(() => {
+    if (!currentOrg?.id) return;
+    fetch(`/api/agenda/google?orgId=${encodeURIComponent(currentOrg.id)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success) {
+          setGoogleCalInfo({
+            oauthConfigured: Boolean(d.oauthConfigured),
+            connected: Boolean(d.connected),
+            googleEmail: d.googleEmail || null,
+            feedUrl: d.feedUrl || '',
+          });
+        }
+      })
+      .catch(() => {});
+  }, [currentOrg?.id]);
 
   // Carregar dados completos do Agillex Agenda via API
   const loadAgendaData = async () => {
@@ -2233,6 +2257,78 @@ export default function AgendaModule({
                 {settingsSaving ? 'Salvando...' : 'Salvar Alterações'}
               </button>
             </div>
+          </div>
+
+          {/* Card 0: Sincronização com Google Agenda (.ics Live + OAuth) */}
+          <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '14px', border: '1px solid var(--border-subtle)', padding: '22px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '10px' }}>
+              <div>
+                <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <CalendarCheck2 size={18} color="#34D399" /> Sincronização com Google Agenda (.ics / OAuth)
+                </h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginTop: '4px' }}>
+                  Assine o feed iCalendar (.ics) no seu Google Agenda ou conecte sua conta Google diretamente via OAuth quando configurado.
+                </p>
+              </div>
+              {googleCalInfo?.oauthConfigured ? (
+                googleCalInfo.connected ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch('/api/agenda/google', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ orgId: currentOrg?.id, action: 'disconnect' }),
+                      });
+                      setGoogleCalInfo((prev) => (prev ? { ...prev, connected: false, googleEmail: null } : prev));
+                    }}
+                    style={{ padding: '8px 14px', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.15)', color: '#F87171', border: '1px solid rgba(239, 68, 68, 0.3)', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Desconectar ({googleCalInfo.googleEmail || 'Google'})
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await fetch('/api/agenda/google', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ orgId: currentOrg?.id, action: 'get_auth_url' }),
+                      });
+                      const d = await res.json();
+                      if (d?.authUrl) window.location.href = d.authUrl;
+                      else alert(d?.error || 'Não foi possível iniciar OAuth Google.');
+                    }}
+                    style={{ padding: '8px 14px', borderRadius: '8px', backgroundColor: '#10B981', color: '#052E16', border: 'none', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Conectar Google Calendar (OAuth)
+                  </button>
+                )
+              ) : (
+                <span style={{ fontSize: '0.74rem', padding: '4px 10px', borderRadius: '99px', backgroundColor: 'rgba(245, 158, 11, 0.15)', color: '#FBBF24', fontWeight: 600 }}>
+                  OAuth aguardando GOOGLE_CLIENT_ID — Feed .ics ativo
+                </span>
+              )}
+            </div>
+
+            {googleCalInfo?.feedUrl && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', backgroundColor: 'var(--bg-surface-elevated)', padding: '12px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
+                <span style={{ fontSize: '0.78rem', color: '#38BDF8', fontFamily: 'monospace', wordBreak: 'break-all', flex: 1 }}>
+                  {googleCalInfo.feedUrl}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(googleCalInfo.feedUrl);
+                    setCopiedFeed(true);
+                    setTimeout(() => setCopiedFeed(false), 2000);
+                  }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 12px', borderRadius: '6px', backgroundColor: 'rgba(56, 189, 248, 0.15)', color: copiedFeed ? '#34D399' : '#38BDF8', border: 'none', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  <Copy size={13} /> {copiedFeed ? 'Copiado!' : 'Copiar Link .ics'}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Card 1: Canal de Divulgação Online & QR Code */}

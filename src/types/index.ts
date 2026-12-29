@@ -22,11 +22,18 @@ export interface GedDocument {
   fileName: string;
   category: 'contrato' | 'certidao' | 'nota_fiscal' | 'laudo' | 'outro';
   fileSize: string;
+  sizeBytes?: number;
+  sha256Hash?: string;
   uploadedAt: string;
   expiresAt?: string;
   status: 'valido' | 'alerta_vencimento' | 'vencido';
   ocrExtractedText?: string;
   whatsappSynced?: boolean;
+  signatureStatus?: string | null;
+  signerName?: string | null;
+  signatureHash?: string | null;
+  signedAt?: string | null;
+  signatureToken?: string | null;
 }
 
 export interface ReputacaoFeedback {

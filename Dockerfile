@@ -31,6 +31,7 @@ COPY --from=builder /app/public ./public
 # Copiar arquivos do standalone gerados pelo Next.js
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+RUN mkdir -p /app/storage/ged && chown -R nextjs:nodejs /app/storage
 
 USER nextjs
 EXPOSE 3000

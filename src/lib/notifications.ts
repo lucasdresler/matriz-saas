@@ -308,7 +308,11 @@ Por segurança, altere sua senha no primeiro acesso.`;
   /**
    * Envia mensagem de texto via Evolution API
    */
-  public async sendWhatsAppText(phone: string, text: string): Promise<boolean> {
+  public async sendWhatsAppText(
+    phone: string,
+    text: string,
+    instanceNameOverride?: string
+  ): Promise<boolean> {
     if (!phone) {
       console.warn('[NotificationService] Telefone não informado; mensagem não enviada.');
       return false;
@@ -335,7 +339,7 @@ Por segurança, altere sua senha no primeiro acesso.`;
         ? cleanPhone
         : `55${cleanPhone}`;
 
-      let instanceName = this.evolutionInstance;
+      let instanceName = instanceNameOverride?.trim() || this.evolutionInstance;
 
       // 1. Se a instância padrão não estiver definida, localiza a primeira instância conectada
       if (!instanceName) {

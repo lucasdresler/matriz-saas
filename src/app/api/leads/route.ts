@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/db';
 import { Lead, LeadStatus, ChatMessage } from '@/types';
-import { notificationService } from '@/lib/notifications';
+import { sendTenantWhatsAppText } from '@/lib/evolution';
 import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth';
 
 const ALLOWED_SENDERS = new Set(['lead', 'ai', 'human']);
@@ -235,7 +235,7 @@ export async function POST(req: NextRequest) {
         try {
           const phone = leadRes.rows[0]?.whatsapp || leadRes.rows[0]?.phone;
           if (phone) {
-            await notificationService.sendWhatsAppText(phone, cleanContent);
+            await sendTenantWhatsAppText(orgId, phone, cleanContent);
           }
         } catch (err: unknown) {
           console.error(
