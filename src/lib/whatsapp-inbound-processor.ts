@@ -26,6 +26,7 @@ export interface InboundPostProcessInput {
   mediaBase64?: string | null;
   mediaMimeType?: string | null;
   mediaFileName?: string | null;
+  skipAiReply?: boolean;
 }
 
 function formatBytes(bytes: number): string {
@@ -52,6 +53,7 @@ type EvolutionWebhookPayload = {
   eventId?: string;
   fromMe?: boolean;
   onlyExistingLead?: boolean | string;
+  skipAiReply?: boolean | string;
   data?: {
     state?: string;
     pushName?: string;
@@ -85,6 +87,7 @@ export function normalizeEvolutionWebhookBody(rawBody: unknown): {
   mediaFileName?: string | null;
   fromMe?: boolean;
   onlyExistingLead?: boolean;
+  skipAiReply?: boolean;
   connectionState?: string;
   instanceNameFromPayload?: string;
 } {
@@ -192,6 +195,7 @@ export function normalizeEvolutionWebhookBody(rawBody: unknown): {
         : undefined,
     fromMe: Boolean(body?.fromMe),
     onlyExistingLead: body?.onlyExistingLead === true || body?.onlyExistingLead === 'true',
+    skipAiReply: body?.skipAiReply === true || body?.skipAiReply === 'true',
   };
 }
 
@@ -347,6 +351,8 @@ export async function processWhatsAppInboundAutomation(
   }
 
   // 3. Atendimento Inteligente com Gemini API + RAG (Agillex Atende)
+  // Quando um orquestrador externo (ex.: n8n) já assumiu a resposta, evita envio duplicado.
+  if (input.skipAiReply) return;
   if (!org.ai_active) return;
   if (!modules.includes('atendimento') && !entitlements?.isMaster) return;
   if (!isGeminiConfigured()) return;

@@ -425,6 +425,7 @@ export async function POST(req: NextRequest) {
           mediaBase64: normalized.mediaBase64,
           mediaMimeType: normalized.mediaMimeType,
           mediaFileName: normalized.mediaFileName,
+          skipAiReply: normalized.skipAiReply,
         });
       } catch (autoErr) {
         console.warn('[WhatsApp Webhook] Falha na automação pós-recebimento:', autoErr);
