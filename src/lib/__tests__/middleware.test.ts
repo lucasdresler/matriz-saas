@@ -85,13 +85,13 @@ describe('V3 — Middleware Next.js (proxy)', () => {
     expect(res.status).toBe(401);
   });
 
-  it('GET /api/agent-config com x-api-key valida nao e bloqueado (M2M preservado)', async () => {
+  it('GET /api/agent-config com x-api-key passa pelo middleware mesmo sem API_SECRET_KEY global (validacao na rota via n8n_api_credentials)', async () => {
     const saved = process.env.API_SECRET_KEY;
-    process.env.API_SECRET_KEY = 'chave-m2m-teste';
+    delete process.env.API_SECRET_KEY;
     try {
       const req = new NextRequest('http://localhost/api/agent-config?orgId=org-a', {
         method: 'GET',
-        headers: { 'x-api-key': 'chave-m2m-teste' },
+        headers: { 'x-api-key': 'chave-granular-n8n' },
       });
       const res = await proxy(req);
       expect(res.status).not.toBe(401);

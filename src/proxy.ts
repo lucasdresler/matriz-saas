@@ -102,20 +102,13 @@ export async function proxy(req: NextRequest) {
 
   // 3. Autenticação por x-api-key restrita aos endpoints M2M (n8n / Agentes)
   // Nunca concede bypass para rotas administrativas ou de painel.
+  // A rota valida rigorosamente a credencial granular em public.n8n_api_credentials (scrypt + orgId).
   const isM2MAgentEndpoint =
     (pathname === '/api/agent-config' || pathname === '/api/ai-brain') &&
     req.method === 'GET';
   if (isM2MAgentEndpoint) {
     const apiKey = req.headers.get('x-api-key');
-    if (apiKey) {
-      const configuredApiKey = optionalEnv('API_SECRET_KEY');
-      if (!configuredApiKey) {
-        return NextResponse.json(
-          { error: 'Não autenticado: API_SECRET_KEY não configurada.' },
-          { status: 401 }
-        );
-      }
-      // A rota valida a chave global ou credenciais granulares em n8n_api_credentials.
+    if (apiKey && apiKey.trim().length > 0) {
       return NextResponse.next();
     }
   }
