@@ -4,6 +4,10 @@ import { optionalEnv } from '@/lib/env';
 import { sendTenantWhatsAppText } from '@/lib/evolution';
 import { getOrganizationEntitlements } from '@/lib/plan-entitlements';
 import {
+  isGoogleOAuthConfigured,
+  syncOrganizationGoogleCalendar,
+} from '@/lib/google-calendar';
+import {
   registerWorkerShutdown,
   unregisterWorkerShutdown,
 } from '@/lib/workers/shutdown-coordinator';
@@ -280,6 +284,27 @@ export async function processGedExpiryAlertsCycle(): Promise<number> {
   return alertsSent;
 }
 
+export async function processGoogleCalendarSyncCycle(): Promise<number> {
+  if (!isGoogleOAuthConfigured()) return 0;
+  let syncedOrgs = 0;
+  try {
+    const res = await query(
+      `SELECT id FROM public.organizations
+       WHERE google_calendar_refresh_token_enc IS NOT NULL
+       LIMIT 50;`
+    );
+    for (const row of res.rows) {
+      await syncOrganizationGoogleCalendar(String(row.id)).catch((err) => {
+        console.warn('[ModulesWorker] Falha na sincronização Google Calendar:', err);
+      });
+      syncedOrgs += 1;
+    }
+  } catch (err) {
+    console.warn('[ModulesWorker] Erro ao listar orgs para Google Calendar sync:', err);
+  }
+  return syncedOrgs;
+}
+
 export async function runModulesAutomationCycle(): Promise<void> {
   if (isRunning) return;
   isRunning = true;
@@ -288,6 +313,7 @@ export async function runModulesAutomationCycle(): Promise<void> {
     await processCobrancaReguaCycle();
     await processReputacaoPostAppointmentCycle();
     await processGedExpiryAlertsCycle();
+    await processGoogleCalendarSyncCycle();
   } finally {
     isRunning = false;
   }

@@ -1,4 +1,5 @@
 import { optionalEnv } from '@/lib/env';
+import { sendTransactionalEmail } from '@/lib/mailer';
 
 export interface HostingOrderNotificationInput {
   customerName: string;
@@ -117,6 +118,14 @@ Qualquer dúvida, estamos 100% à sua disposição!`;
         console.warn('[NotificationService] Mensagem de boas-vindas ao cliente não pôde ser entregue via WhatsApp:', err.message);
       }
     }
+
+    if (data.email && data.provisioning) {
+      await sendTransactionalEmail({
+        to: data.email,
+        subject: `Sua hospedagem ${data.domain} já está ativa — AllLogic Online`,
+        text: `Olá, ${data.customerName}!\n\nSua hospedagem para ${data.domain} (${data.planName}) já está ativada.\n\nPainel cPanel: ${data.provisioning.cpanelUrl}\nUsuário: ${data.provisioning.username}\n${data.provisioning.password ? `Senha Temporária: ${data.provisioning.password}\n` : ''}Nameservers: ns1.alllogiconline.com.br / ns2.alllogiconline.com.br\n\nAllLogic Online`,
+      }).catch(() => {});
+    }
   }
 
   /**
@@ -148,15 +157,26 @@ Por segurança, altere sua senha após o primeiro acesso.
 
 Caso precise de qualquer orientação ou queira tirar dúvidas com nossa equipe técnica, basta responder a esta mensagem. Tenha uma excelente experiência!`;
 
+    let whatsappOk = false;
     try {
       if (cleanPhone.length >= 10) {
-        return await this.sendWhatsAppText(cleanPhone, message);
+        whatsappOk = await this.sendWhatsAppText(cleanPhone, message);
       }
     } catch (err: any) {
       console.warn('[NotificationService] Falha ao enviar WhatsApp de trial para o cliente:', err.message);
     }
 
-    return false;
+    let emailOk = false;
+    if (data.email) {
+      const emailRes = await sendTransactionalEmail({
+        to: data.email,
+        subject: `Seu acesso de teste (14 dias) ao ${data.planName} — Agillex Hub`,
+        text: `Olá, ${data.customerName}!\n\nSeu período gratuito de 14 dias do plano ${data.planName} está ativo até ${dateFormatted}.\n\nPainel: https://hub.agillex.com.br\nLogin: ${data.email}\nSenha Provisória: ${data.tempPassword}\n\nPor segurança, altere sua senha após o primeiro acesso.\n\nEquipe AllLogic Online / Família Agillex`,
+      }).catch(() => ({ sent: false }));
+      emailOk = Boolean(emailRes?.sent);
+    }
+
+    return whatsappOk || emailOk;
   }
 
   /**
@@ -181,15 +201,26 @@ Assim que o pagamento for confirmado, seu acesso ao painel será liberado automa
 
 Por segurança, altere sua senha no primeiro acesso.`;
 
+    let whatsappOk = false;
     try {
       if (cleanPhone.length >= 10) {
-        return await this.sendWhatsAppText(cleanPhone, message);
+        whatsappOk = await this.sendWhatsAppText(cleanPhone, message);
       }
     } catch (err: any) {
       console.warn('[NotificationService] Falha ao enviar credenciais de compra direta:', err.message);
     }
 
-    return false;
+    let emailOk = false;
+    if (data.email) {
+      const emailRes = await sendTransactionalEmail({
+        to: data.email,
+        subject: `Seus dados de acesso ao ${data.planName} — Agillex Hub`,
+        text: `Olá, ${data.customerName}!\n\nRecebemos seu pedido do plano ${data.planName}.\n\nPainel: https://hub.agillex.com.br\nE-mail: ${data.email}\nSenha Provisória: ${data.tempPassword}\n\nAssim que o pagamento for confirmado, os módulos serão liberados automaticamente.\n\nAllLogic Online`,
+      }).catch(() => ({ sent: false }));
+      emailOk = Boolean(emailRes?.sent);
+    }
+
+    return whatsappOk || emailOk;
   }
 
   /**

@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import https from 'https';
+import net from 'node:net';
 import { requireEnv } from '@/lib/env';
 
 export interface WhmCreateAccountInput {
@@ -186,7 +187,7 @@ export class WhmService {
         headers: {
           Authorization: `whm ${this.user}:${this.apiToken}`,
         },
-        rejectUnauthorized: false,
+        rejectUnauthorized: net.isIP(this.host) === 0 && process.env.WHM_TLS_INSECURE !== 'true',
       };
 
       const req = https.request(options, (res) => {

@@ -1,4 +1,6 @@
 import { optionalEnv } from '@/lib/env';
+import { query } from '@/lib/db';
+import { decryptTenantSecret } from '@/lib/secret-box';
 
 export function isGoogleOAuthConfigured(): boolean {
   const clientId = optionalEnv('GOOGLE_CLIENT_ID')?.trim();
@@ -142,6 +144,281 @@ export async function createGoogleCalendarEvent(params: {
   if (!res.ok) return null;
   const data = await res.json().catch(() => null);
   return data?.id ? { eventId: String(data.id) } : null;
+}
+
+export async function updateGoogleCalendarEvent(params: {
+  refreshToken: string;
+  eventId: string;
+  calendarId?: string;
+  date: string;
+  time: string;
+  durationMinutes?: number;
+  summary?: string;
+}): Promise<boolean> {
+  const accessToken = await refreshGoogleAccessToken(params.refreshToken);
+  const cleanTime = params.time.length === 5 ? params.time : params.time.slice(0, 5);
+  const startDate = new Date(`${params.date}T${cleanTime}:00-03:00`);
+  if (Number.isNaN(startDate.getTime())) return false;
+  const endDate = new Date(startDate.getTime() + (params.durationMinutes || 30) * 60_000);
+
+  const calendarId = params.calendarId || 'primary';
+  const payload: Record<string, unknown> = {
+    start: { dateTime: startDate.toISOString(), timeZone: 'America/Sao_Paulo' },
+    end: { dateTime: endDate.toISOString(), timeZone: 'America/Sao_Paulo' },
+  };
+  if (params.summary) payload.summary = params.summary;
+
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(params.eventId)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify(payload),
+    }
+  );
+  return res.ok;
+}
+
+export async function deleteGoogleCalendarEvent(params: {
+  refreshToken: string;
+  eventId: string;
+  calendarId?: string;
+}): Promise<boolean> {
+  const accessToken = await refreshGoogleAccessToken(params.refreshToken);
+  const calendarId = params.calendarId || 'primary';
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(params.eventId)}`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(10000),
+    }
+  );
+  return res.ok || res.status === 404 || res.status === 410;
+}
+
+export interface ExternalGoogleCalendarEvent {
+  id: string;
+  summary: string;
+  status: string;
+  startIso: string;
+  endIso?: string;
+}
+
+export async function listGoogleCalendarEvents(params: {
+  refreshToken: string;
+  calendarId?: string;
+  timeMinIso: string;
+  timeMaxIso: string;
+}): Promise<ExternalGoogleCalendarEvent[]> {
+  const accessToken = await refreshGoogleAccessToken(params.refreshToken);
+  const calendarId = params.calendarId || 'primary';
+  const qs = new URLSearchParams({
+    singleEvents: 'true',
+    showDeleted: 'true',
+    maxResults: '100',
+    timeMin: params.timeMinIso,
+    timeMax: params.timeMaxIso,
+  });
+
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${qs.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(10000),
+    }
+  );
+  if (!res.ok) return [];
+  const data = await res.json().catch(() => null);
+  const items = Array.isArray(data?.items) ? data.items : [];
+
+  return items
+    .filter((ev: any) => ev?.id && (ev?.start?.dateTime || ev?.start?.date || ev?.status === 'cancelled'))
+    .map((ev: any) => ({
+      id: String(ev.id),
+      summary: String(ev.summary || 'Compromisso Google Agenda'),
+      status: String(ev.status || 'confirmed'),
+      startIso: String(ev.start?.dateTime || (ev.start?.date ? `${ev.start.date}T09:00:00-03:00` : '')),
+      endIso: ev.end?.dateTime ? String(ev.end.dateTime) : undefined,
+    }));
+}
+
+function toSaoPauloDateTime(iso: string): { date: string; time: string } | null {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const sp = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const map: Record<string, string> = {};
+  for (const p of sp) map[p.type] = p.value;
+  if (!map.year || !map.month || !map.day || !map.hour || !map.minute) return null;
+  const hour = map.hour === '24' ? '00' : map.hour;
+  return {
+    date: `${map.year}-${map.month}-${map.day}`,
+    time: `${hour}:${map.minute}`,
+  };
+}
+
+/**
+ * Sincronização bidirecional para uma organização conectada via Google OAuth:
+ * 1) Push: envia agendamentos locais ainda não sincronizados para o Google Calendar.
+ * 2) Pull: importa novos eventos externos e atualiza cancelamentos vindos do Google Calendar.
+ */
+export async function syncOrganizationGoogleCalendar(
+  organizationId: string
+): Promise<{ pushed: number; pulled: number; canceled: number }> {
+  if (!isGoogleOAuthConfigured()) return { pushed: 0, pulled: 0, canceled: 0 };
+
+  const orgRes = await query(
+    `SELECT google_calendar_refresh_token_enc, COALESCE(google_calendar_id, 'primary') AS calendar_id
+     FROM public.organizations
+     WHERE id = $1::uuid AND google_calendar_refresh_token_enc IS NOT NULL
+     LIMIT 1;`,
+    [organizationId]
+  );
+
+  const encToken = orgRes.rows[0]?.google_calendar_refresh_token_enc;
+  if (!encToken) return { pushed: 0, pulled: 0, canceled: 0 };
+
+  const refreshToken = decryptTenantSecret(String(encToken));
+  const calendarId = String(orgRes.rows[0]?.calendar_id || 'primary');
+  let pushed = 0;
+  let pulled = 0;
+  let canceled = 0;
+
+  // 1. Push de agendamentos ainda não enviados ao Google Calendar
+  const unsynced = await query(
+    `SELECT a.id, a.service_name, a.appointment_date::text AS date,
+            to_char(a.appointment_time, 'HH24:MI') AS time,
+            COALESCE(a.duration_minutes, 45) AS duration_minutes,
+            a.location,
+            COALESCE(l.name, 'Cliente') AS lead_name
+     FROM public.appointments a
+     LEFT JOIN public.leads l ON l.id = a.lead_id
+     WHERE a.organization_id = $1::uuid
+       AND COALESCE(a.google_synced, false) = false
+       AND a.google_event_id IS NULL
+       AND COALESCE(a.status, 'confirmed') IN ('confirmed', 'pending')
+       AND a.appointment_date >= CURRENT_DATE - INTERVAL '1 day'
+     LIMIT 30;`,
+    [organizationId]
+  );
+
+  for (const row of unsynced.rows) {
+    const created = await createGoogleCalendarEvent({
+      refreshToken,
+      calendarId,
+      summary: `${row.service_name} — ${row.lead_name}`,
+      description: `Agendamento Agillex Agenda (${row.lead_name})`,
+      date: row.date,
+      time: row.time,
+      durationMinutes: Number(row.duration_minutes || 45),
+      location: row.location || undefined,
+    }).catch(() => null);
+
+    if (created?.eventId) {
+      await query(
+        `UPDATE public.appointments
+         SET google_event_id = $1, google_synced = true
+         WHERE id = $2::uuid AND organization_id = $3::uuid;`,
+        [created.eventId, row.id, organizationId]
+      );
+      pushed += 1;
+    }
+  }
+
+  // 2. Pull de eventos externos dos próximos 30 dias
+  const now = new Date();
+  const timeMinIso = new Date(now.getTime() - 24 * 3600_000).toISOString();
+  const timeMaxIso = new Date(now.getTime() + 30 * 24 * 3600_000).toISOString();
+  const externalEvents = await listGoogleCalendarEvents({
+    refreshToken,
+    calendarId,
+    timeMinIso,
+    timeMaxIso,
+  }).catch(() => [] as ExternalGoogleCalendarEvent[]);
+
+  if (externalEvents.length > 0) {
+    const existingRes = await query(
+      `SELECT id, google_event_id, status
+       FROM public.appointments
+       WHERE organization_id = $1::uuid AND google_event_id IS NOT NULL;`,
+      [organizationId]
+    );
+    const byGoogleId = new Map<string, { id: string; status: string }>();
+    for (const r of existingRes.rows) {
+      byGoogleId.set(String(r.google_event_id), { id: String(r.id), status: String(r.status) });
+    }
+
+    let syncLeadId: string | null = null;
+    const ensureSyncLead = async (): Promise<string> => {
+      if (syncLeadId) return syncLeadId;
+      const found = await query(
+        `SELECT id FROM public.leads
+         WHERE organization_id = $1::uuid AND service_interest = 'Google Calendar Sync'
+         LIMIT 1;`,
+        [organizationId]
+      );
+      if (found.rows[0]?.id) {
+        syncLeadId = String(found.rows[0].id);
+        return syncLeadId;
+      }
+      const createdLead = await query(
+        `INSERT INTO public.leads (organization_id, name, phone, status, service_interest)
+         VALUES ($1::uuid, 'Agenda Google Calendar', '00000000000', 'agendado', 'Google Calendar Sync')
+         RETURNING id;`,
+        [organizationId]
+      );
+      syncLeadId = String(createdLead.rows[0].id);
+      return syncLeadId;
+    };
+
+    for (const ev of externalEvents) {
+      const existing = byGoogleId.get(ev.id);
+      if (ev.status === 'cancelled') {
+        if (existing && existing.status !== 'canceled') {
+          await query(
+            `UPDATE public.appointments SET status = 'canceled' WHERE id = $1::uuid AND organization_id = $2::uuid;`,
+            [existing.id, organizationId]
+          );
+          canceled += 1;
+        }
+        continue;
+      }
+      if (existing || !ev.startIso) continue;
+
+      const sp = toSaoPauloDateTime(ev.startIso);
+      if (!sp) continue;
+
+      let durationMinutes = 60;
+      if (ev.endIso) {
+        const diff = Math.round((new Date(ev.endIso).getTime() - new Date(ev.startIso).getTime()) / 60_000);
+        if (Number.isFinite(diff) && diff >= 15 && diff <= 720) durationMinutes = diff;
+      }
+
+      const leadId = await ensureSyncLead();
+      await query(
+        `INSERT INTO public.appointments (
+           organization_id, lead_id, service_name, appointment_date, appointment_time,
+           duration_minutes, status, google_event_id, google_synced, notes
+         ) VALUES ($1::uuid, $2::uuid, $3, $4::date, $5::time, $6, 'confirmed', $7, true, '[Google Calendar Sync]');`,
+        [organizationId, leadId, ev.summary.slice(0, 250), sp.date, sp.time, durationMinutes, ev.id]
+      );
+      pulled += 1;
+    }
+  }
+
+  return { pushed, pulled, canceled };
 }
 
 function escapeIcsText(text: string): string {

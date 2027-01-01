@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { ensureAgendaTables } from '@/lib/agenda-db';
 import { getSchedulerPool } from '@/lib/scheduler-sync';
+import { decryptTenantSecret } from '@/lib/secret-box';
+import {
+  deleteGoogleCalendarEvent,
+  isGoogleOAuthConfigured,
+  updateGoogleCalendarEvent,
+} from '@/lib/google-calendar';
 import { Appointment } from '@/types';
 import {
   assertSessionAndOrganization,
@@ -210,11 +216,35 @@ export async function POST(req: NextRequest) {
                status = 'confirmed',
                notes = COALESCE(notes, '') || $5
            WHERE id = $3::uuid AND organization_id = $4
-           RETURNING id;`,
+           RETURNING id, google_event_id, duration_minutes, service_name;`,
           [cleanDate, cleanTime, rawId, orgId, noteSuffix]
         );
         if (upd.rows.length === 0) {
           return NextResponse.json({ error: 'Agendamento não encontrado neste workspace' }, { status: 404 });
+        }
+
+        const googleEventId = upd.rows[0]?.google_event_id;
+        if (googleEventId && isGoogleOAuthConfigured()) {
+          try {
+            const orgTok = await query(
+              `SELECT google_calendar_refresh_token_enc, COALESCE(google_calendar_id, 'primary') AS calendar_id
+               FROM public.organizations WHERE id = $1::uuid AND google_calendar_refresh_token_enc IS NOT NULL LIMIT 1;`,
+              [orgId]
+            );
+            const enc = orgTok.rows[0]?.google_calendar_refresh_token_enc;
+            if (enc) {
+              await updateGoogleCalendarEvent({
+                refreshToken: decryptTenantSecret(String(enc)),
+                eventId: String(googleEventId),
+                calendarId: String(orgTok.rows[0]?.calendar_id || 'primary'),
+                date: cleanDate,
+                time: cleanTime,
+                durationMinutes: Number(upd.rows[0]?.duration_minutes || 45),
+              });
+            }
+          } catch (gErr) {
+            console.warn('[Agenda Appointments] Falha ao reagendar no Google Calendar:', gErr);
+          }
         }
       }
 
@@ -251,11 +281,32 @@ export async function POST(req: NextRequest) {
         `UPDATE appointments
          SET status = $1
          WHERE id = $2::uuid AND organization_id = $3
-         RETURNING id;`,
+         RETURNING id, google_event_id;`,
         [safeStatus, rawId, orgId]
       );
       if (upd.rows.length === 0) {
         return NextResponse.json({ error: 'Agendamento não encontrado neste workspace' }, { status: 404 });
+      }
+
+      const googleEventId = upd.rows[0]?.google_event_id;
+      if (safeStatus === 'canceled' && googleEventId && isGoogleOAuthConfigured()) {
+        try {
+          const orgTok = await query(
+            `SELECT google_calendar_refresh_token_enc, COALESCE(google_calendar_id, 'primary') AS calendar_id
+             FROM public.organizations WHERE id = $1::uuid AND google_calendar_refresh_token_enc IS NOT NULL LIMIT 1;`,
+            [orgId]
+          );
+          const enc = orgTok.rows[0]?.google_calendar_refresh_token_enc;
+          if (enc) {
+            await deleteGoogleCalendarEvent({
+              refreshToken: decryptTenantSecret(String(enc)),
+              eventId: String(googleEventId),
+              calendarId: String(orgTok.rows[0]?.calendar_id || 'primary'),
+            });
+          }
+        } catch (gErr) {
+          console.warn('[Agenda Appointments] Falha ao remover evento no Google Calendar:', gErr);
+        }
       }
     }
 

@@ -71,6 +71,9 @@ describe('Segurança, Cotas e Entrega Real dos Módulos Agillex', () => {
 
     const gedStart = matchPlanConfig('GED Start', 'ged');
     expect(resolvePlanQuotas(gedStart, false).gedStorageBytesLimit).toBe(20 * 1024 * 1024 * 1024);
+
+    const gedEscala = matchPlanConfig('GED Escala', 'ged');
+    expect(resolvePlanQuotas(gedEscala, false).gedStorageBytesLimit).toBe(500 * 1024 * 1024 * 1024);
   });
 
   it('POST /api/organizations/modules bloqueia trial que tenta ativar módulo não contratado (403)', async () => {

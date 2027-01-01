@@ -306,4 +306,17 @@ describe('WhmService — credenciais, consulta prévia, idempotência e falhas H
     expect((svc as any).terminateAccount).toBeUndefined();
     expect(typeof (svc as any).removeAccount).toBe('function');
   });
+
+  it('exige certificado TLS válido quando WHM_HOST é um hostname (não aceita autoassinado)', async () => {
+    const srv = await startMockWhmHttps((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ metadata: { result: 1 }, data: { acct: [] } }));
+    });
+    activeServer = srv.server;
+    process.env.WHM_HOST = 'localhost';
+    process.env.WHM_PORT = String(srv.port);
+
+    const svc = new WhmService();
+    await expect(svc.listAccounts()).rejects.toThrow(/Falha de rede ao conectar no WHM/);
+  });
 });

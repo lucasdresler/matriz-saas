@@ -11,6 +11,7 @@ import {
 import {
   buildGoogleCalendarAuthUrl,
   isGoogleOAuthConfigured,
+  syncOrganizationGoogleCalendar,
 } from '@/lib/google-calendar';
 
 export function signGoogleOAuthState(organizationId: string, userId: string): string {
@@ -115,6 +116,11 @@ export async function POST(req: NextRequest) {
         },
         { status: 503 }
       );
+    }
+
+    if (action === 'sync_now') {
+      const summary = await syncOrganizationGoogleCalendar(org.organizationId);
+      return NextResponse.json({ success: true, ...summary });
     }
 
     const state = signGoogleOAuthState(org.organizationId, session.userId);

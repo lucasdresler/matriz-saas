@@ -106,7 +106,7 @@ export function resolvePlanQuotas(plan: PlanConfig | null, isMaster: boolean) {
   let gedStorageBytesLimit = 100 * GB;
   if (id === 'ged-start') gedStorageBytesLimit = 20 * GB;
   else if (id === 'ged-pro') gedStorageBytesLimit = 100 * GB;
-  else if (id === 'ged-escala') gedStorageBytesLimit = 300 * GB;
+  else if (id === 'ged-escala') gedStorageBytesLimit = 500 * GB;
 
   return {
     professionalsLimit,
