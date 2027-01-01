@@ -189,46 +189,10 @@ export default function AgendaModule({
     oauthConfigured: boolean;
     connected: boolean;
     googleEmail: string | null;
-    feedUrl: string;
   } | null>(null);
-  const [googleSyncing, setGoogleSyncing] = useState(false);
-  const [googleSyncMsg, setGoogleSyncMsg] = useState<string | null>(null);
-  const [copiedFeed, setCopiedFeed] = useState(false);
-
-  const handleSyncGoogleNow = async (silent = false) => {
-    if (!currentOrg?.id || googleSyncing) return;
-    try {
-      setGoogleSyncing(true);
-      if (!silent) setGoogleSyncMsg(null);
-      const res = await fetch('/api/agenda/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orgId: currentOrg.id, action: 'sync_now' }),
-      });
-      const d = await res.json();
-      if (d?.success) {
-        const total = Number(d.pushed || 0) + Number(d.pulled || 0) + Number(d.canceled || 0);
-        if (!silent) {
-          setGoogleSyncMsg(
-            `Sincronizado: ${Number(d.pushed || 0)} enviado(s), ${Number(d.pulled || 0)} importado(s), ${Number(d.canceled || 0)} cancelado(s).`
-          );
-        }
-        if (total > 0 || !silent) {
-          onRefreshAppointments();
-        }
-      } else if (!silent) {
-        setGoogleSyncMsg(d?.error || 'Não foi possível sincronizar agora.');
-      }
-    } catch {
-      if (!silent) setGoogleSyncMsg('Erro de comunicação ao sincronizar com Google Calendar.');
-    } finally {
-      setGoogleSyncing(false);
-    }
-  };
 
   useEffect(() => {
     if (!currentOrg?.id) return;
-    setGoogleSyncMsg(null);
     fetch(`/api/agenda/google?orgId=${encodeURIComponent(currentOrg.id)}`)
       .then((r) => r.json())
       .then((d) => {
@@ -237,7 +201,6 @@ export default function AgendaModule({
             oauthConfigured: Boolean(d.oauthConfigured),
             connected: Boolean(d.connected),
             googleEmail: d.googleEmail || null,
-            feedUrl: d.feedUrl || '',
           };
           setGoogleCalInfo(info);
           if (info.oauthConfigured && info.connected) {
@@ -2308,37 +2271,25 @@ export default function AgendaModule({
             </div>
           </div>
 
-          {/* Card 0: Sincronização com Google Agenda (.ics Live + OAuth) */}
+          {/* Card 0: Sincronização Automática com Google Calendar */}
           <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '14px', border: '1px solid var(--border-subtle)', padding: '22px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
               <div>
                 <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <CalendarCheck2 size={18} color="#34D399" /> Sincronização com Google Agenda (.ics / OAuth)
+                  <CalendarCheck2 size={18} color="#34D399" /> Sincronização com Google Calendar
                 </h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginTop: '4px' }}>
-                  Assine o feed iCalendar (.ics) no seu Google Agenda ou conecte sua conta Google diretamente via OAuth quando configurado.
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginTop: '4px', marginBottom: 0 }}>
+                  {googleCalInfo?.connected
+                    ? `Sincronização bidirecional automática ativa com ${googleCalInfo.googleEmail || 'sua conta Google'}. Novos agendamentos, reagendamentos e cancelamentos refletem em tempo real.`
+                    : 'Conecte sua conta Google em 1 clique para sincronizar automaticamente agendamentos, reagendamentos e cancelamentos nos dois sentidos.'}
                 </p>
               </div>
               {googleCalInfo?.oauthConfigured ? (
                 googleCalInfo.connected ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      disabled={googleSyncing}
-                      onClick={() => void handleSyncGoogleNow(false)}
-                      style={{
-                        padding: '8px 14px',
-                        borderRadius: '8px',
-                        backgroundColor: 'rgba(16, 185, 129, 0.16)',
-                        color: '#34D399',
-                        border: '1px solid rgba(16, 185, 129, 0.35)',
-                        fontSize: '0.8rem',
-                        fontWeight: 700,
-                        cursor: googleSyncing ? 'wait' : 'pointer',
-                      }}
-                    >
-                      {googleSyncing ? 'Sincronizando...' : 'Sincronizar Agora'}
-                    </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.75rem', padding: '5px 10px', borderRadius: '99px', backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#34D399', border: '1px solid rgba(16, 185, 129, 0.3)', fontWeight: 700 }}>
+                      Sincronização Automática Ativa
+                    </span>
                     <button
                       type="button"
                       onClick={async () => {
@@ -2348,7 +2299,6 @@ export default function AgendaModule({
                           body: JSON.stringify({ orgId: currentOrg?.id, action: 'disconnect' }),
                         });
                         setGoogleCalInfo((prev) => (prev ? { ...prev, connected: false, googleEmail: null } : prev));
-                        setGoogleSyncMsg(null);
                       }}
                       style={{ padding: '8px 14px', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.15)', color: '#F87171', border: '1px solid rgba(239, 68, 68, 0.3)', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
                     >
@@ -2366,44 +2316,19 @@ export default function AgendaModule({
                       });
                       const d = await res.json();
                       if (d?.authUrl) window.location.href = d.authUrl;
-                      else alert(d?.error || 'Não foi possível iniciar OAuth Google.');
+                      else alert(d?.error || 'Não foi possível iniciar conexão com o Google Calendar.');
                     }}
-                    style={{ padding: '8px 14px', borderRadius: '8px', backgroundColor: '#10B981', color: '#052E16', border: 'none', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
+                    style={{ padding: '8px 16px', borderRadius: '8px', backgroundColor: '#10B981', color: '#052E16', border: 'none', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer' }}
                   >
-                    Conectar Google Calendar (OAuth)
+                    Conectar Google Calendar
                   </button>
                 )
               ) : (
                 <span style={{ fontSize: '0.74rem', padding: '4px 10px', borderRadius: '99px', backgroundColor: 'rgba(245, 158, 11, 0.15)', color: '#FBBF24', fontWeight: 600 }}>
-                  OAuth aguardando GOOGLE_CLIENT_ID — Feed .ics ativo
+                  Integração Google Calendar indisponível neste ambiente
                 </span>
               )}
             </div>
-
-            {googleSyncMsg && (
-              <div style={{ marginBottom: '12px', padding: '8px 12px', borderRadius: '8px', backgroundColor: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.25)', color: '#6EE7B7', fontSize: '0.8rem' }}>
-                {googleSyncMsg}
-              </div>
-            )}
-
-            {googleCalInfo?.feedUrl && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', backgroundColor: 'var(--bg-surface-elevated)', padding: '12px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
-                <span style={{ fontSize: '0.78rem', color: '#38BDF8', fontFamily: 'monospace', wordBreak: 'break-all', flex: 1 }}>
-                  {googleCalInfo.feedUrl}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(googleCalInfo.feedUrl);
-                    setCopiedFeed(true);
-                    setTimeout(() => setCopiedFeed(false), 2000);
-                  }}
-                  style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 12px', borderRadius: '6px', backgroundColor: 'rgba(56, 189, 248, 0.15)', color: copiedFeed ? '#34D399' : '#38BDF8', border: 'none', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
-                >
-                  <Copy size={13} /> {copiedFeed ? 'Copiado!' : 'Copiar Link .ics'}
-                </button>
-              </div>
-            )}
           </div>
 
           {/* Card 1: Canal de Divulgação Online & QR Code */}

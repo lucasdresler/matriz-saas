@@ -13,10 +13,13 @@ import {
 } from '@/lib/workers/shutdown-coordinator';
 
 const DEFAULT_INTERVAL_SECONDS = 300; // 5 minutos
+const DEFAULT_GCAL_INTERVAL_SECONDS = 30; // 30 segundos para sync quase em tempo real
 const POLL_MS = 100;
 
 let intervalId: ReturnType<typeof setInterval> | null = null;
+let gcalIntervalId: ReturnType<typeof setInterval> | null = null;
 let isRunning = false;
+let gcalRunning = false;
 let started = false;
 
 function formatRuleMessage(
@@ -285,7 +288,8 @@ export async function processGedExpiryAlertsCycle(): Promise<number> {
 }
 
 export async function processGoogleCalendarSyncCycle(): Promise<number> {
-  if (!isGoogleOAuthConfigured()) return 0;
+  if (!isGoogleOAuthConfigured() || gcalRunning) return 0;
+  gcalRunning = true;
   let syncedOrgs = 0;
   try {
     const res = await query(
@@ -301,6 +305,8 @@ export async function processGoogleCalendarSyncCycle(): Promise<number> {
     }
   } catch (err) {
     console.warn('[ModulesWorker] Erro ao listar orgs para Google Calendar sync:', err);
+  } finally {
+    gcalRunning = false;
   }
   return syncedOrgs;
 }
@@ -328,9 +334,16 @@ export function startModulesAutomationScheduler(): void {
   const intervalSec = rawInterval ? Number.parseInt(rawInterval, 10) : DEFAULT_INTERVAL_SECONDS;
   const intervalMs = (Number.isFinite(intervalSec) && intervalSec > 0 ? intervalSec : DEFAULT_INTERVAL_SECONDS) * 1000;
 
+  const rawGcalInterval = optionalEnv('GOOGLE_CALENDAR_SYNC_INTERVAL_SECONDS');
+  const gcalSec = rawGcalInterval ? Number.parseInt(rawGcalInterval, 10) : DEFAULT_GCAL_INTERVAL_SECONDS;
+  const gcalMs = (Number.isFinite(gcalSec) && gcalSec >= 10 ? gcalSec : DEFAULT_GCAL_INTERVAL_SECONDS) * 1000;
+
   intervalId = setInterval(() => {
     void runModulesAutomationCycle();
   }, intervalMs);
+  gcalIntervalId = setInterval(() => {
+    void processGoogleCalendarSyncCycle();
+  }, gcalMs);
   started = true;
   registerWorkerShutdown('modules-automation-worker', () => stopModulesAutomationScheduler());
 }
@@ -340,8 +353,12 @@ export async function stopModulesAutomationScheduler(timeoutMs = 15_000): Promis
     clearInterval(intervalId);
     intervalId = null;
   }
+  if (gcalIntervalId !== null) {
+    clearInterval(gcalIntervalId);
+    gcalIntervalId = null;
+  }
   const deadline = Date.now() + timeoutMs;
-  while (isRunning && Date.now() < deadline) {
+  while ((isRunning || gcalRunning) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
   started = false;
