@@ -964,15 +964,15 @@ export default function AgendaModule({
               gap: '6px',
               padding: '9px 14px',
               borderRadius: '8px',
-              backgroundColor: 'rgba(255, 255, 255, 0.08)',
+              backgroundColor: 'var(--bg-surface-elevated)',
               border: '1px solid var(--border-hover)',
-              color: copiedLink ? '#34D399' : '#fff',
+              color: copiedLink ? '#10B981' : 'var(--text-primary)',
               fontSize: '0.82rem',
               fontWeight: 600,
               cursor: 'pointer',
             }}
           >
-            {copiedLink ? <CheckCheck size={15} color="#34D399" /> : <Copy size={15} />}
+            {copiedLink ? <CheckCheck size={15} color="#10B981" /> : <Copy size={15} />}
             {copiedLink ? 'Link Copiado!' : 'Copiar Link'}
           </button>
         </div>
@@ -2286,25 +2286,20 @@ export default function AgendaModule({
               </div>
               {googleCalInfo?.oauthConfigured ? (
                 googleCalInfo.connected ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '0.75rem', padding: '5px 10px', borderRadius: '99px', backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#34D399', border: '1px solid rgba(16, 185, 129, 0.3)', fontWeight: 700 }}>
-                      Sincronização Automática Ativa
-                    </span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await fetch('/api/agenda/google', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ orgId: currentOrg?.id, action: 'disconnect' }),
-                        });
-                        setGoogleCalInfo((prev) => (prev ? { ...prev, connected: false, googleEmail: null } : prev));
-                      }}
-                      style={{ padding: '8px 14px', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.15)', color: '#F87171', border: '1px solid rgba(239, 68, 68, 0.3)', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
-                    >
-                      Desconectar ({googleCalInfo.googleEmail || 'Google'})
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch('/api/agenda/google', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ orgId: currentOrg?.id, action: 'disconnect' }),
+                      });
+                      setGoogleCalInfo((prev) => (prev ? { ...prev, connected: false, googleEmail: null } : prev));
+                    }}
+                    style={{ padding: '8px 14px', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.15)', color: '#EF4444', border: '1px solid rgba(239, 68, 68, 0.35)', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Desconectar ({googleCalInfo.googleEmail || 'Google'})
+                  </button>
                 ) : (
                   <button
                     type="button"
@@ -2328,6 +2323,33 @@ export default function AgendaModule({
                   Integração Google Calendar indisponível neste ambiente
                 </span>
               )}
+            </div>
+
+            <div
+              style={{
+                marginTop: '14px',
+                padding: '14px 16px',
+                borderRadius: '10px',
+                backgroundColor: 'var(--bg-surface-elevated)',
+                border: '1px solid var(--border-subtle)',
+                fontSize: '0.8rem',
+                color: 'var(--text-secondary)',
+                lineHeight: 1.6,
+              }}
+            >
+              <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
+                Como conectar seu e-mail ao Google Calendar (passo a passo):
+              </div>
+              <ol style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <li>Clique no botão <strong>Conectar Google Calendar</strong> acima <em>(para trocar de e-mail, clique primeiro em Desconectar)</em>.</li>
+                <li>Entre na <strong>conta Google / Gmail</strong> onde deseja receber e gerenciar os agendamentos dos seus clientes.</li>
+                <li>Se aparecer o aviso <em>&quot;O Google não verificou este app&quot;</em>, clique em <strong>Avançado</strong> e depois em <strong>Acessar agillex.com.br</strong>.</li>
+                <li>Marque a permissão de acesso à agenda e clique em <strong>Continuar</strong> para voltar ao painel automaticamente.</li>
+                <li>Pronto: ao aparecer o seu e-mail conectado, novos agendamentos, reagendamentos e cancelamentos refletem automaticamente nos dois sentidos.</li>
+              </ol>
+              <p style={{ marginTop: '10px', marginBottom: 0, fontWeight: 600, color: 'var(--text-primary)' }}>
+                Caso tenha dúvida ou qualquer dificuldade chame o suporte.
+              </p>
             </div>
           </div>
 
@@ -2380,15 +2402,15 @@ export default function AgendaModule({
                       gap: '6px',
                       padding: '8px 14px',
                       borderRadius: '8px',
-                      backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                      color: copiedLink ? '#34D399' : '#fff',
+                      backgroundColor: 'var(--bg-surface)',
+                      color: copiedLink ? '#10B981' : 'var(--text-primary)',
                       fontSize: '0.8rem',
                       fontWeight: 600,
                       cursor: 'pointer',
                       border: '1px solid var(--border-hover)',
                     }}
                   >
-                    {copiedLink ? <CheckCheck size={14} color="#34D399" /> : <Copy size={14} />}
+                    {copiedLink ? <CheckCheck size={14} color="#10B981" /> : <Copy size={14} />}
                     {copiedLink ? 'Copiado!' : 'Copiar Link'}
                   </button>
                 </div>
