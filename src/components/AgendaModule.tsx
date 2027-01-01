@@ -191,20 +191,69 @@ export default function AgendaModule({
     googleEmail: string | null;
     feedUrl: string;
   } | null>(null);
+  const [googleSyncing, setGoogleSyncing] = useState(false);
+  const [googleSyncMsg, setGoogleSyncMsg] = useState<string | null>(null);
   const [copiedFeed, setCopiedFeed] = useState(false);
+
+  const handleSyncGoogleNow = async (silent = false) => {
+    if (!currentOrg?.id || googleSyncing) return;
+    try {
+      setGoogleSyncing(true);
+      if (!silent) setGoogleSyncMsg(null);
+      const res = await fetch('/api/agenda/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orgId: currentOrg.id, action: 'sync_now' }),
+      });
+      const d = await res.json();
+      if (d?.success) {
+        const total = Number(d.pushed || 0) + Number(d.pulled || 0) + Number(d.canceled || 0);
+        if (!silent) {
+          setGoogleSyncMsg(
+            `Sincronizado: ${Number(d.pushed || 0)} enviado(s), ${Number(d.pulled || 0)} importado(s), ${Number(d.canceled || 0)} cancelado(s).`
+          );
+        }
+        if (total > 0 || !silent) {
+          onRefreshAppointments();
+        }
+      } else if (!silent) {
+        setGoogleSyncMsg(d?.error || 'Não foi possível sincronizar agora.');
+      }
+    } catch {
+      if (!silent) setGoogleSyncMsg('Erro de comunicação ao sincronizar com Google Calendar.');
+    } finally {
+      setGoogleSyncing(false);
+    }
+  };
 
   useEffect(() => {
     if (!currentOrg?.id) return;
+    setGoogleSyncMsg(null);
     fetch(`/api/agenda/google?orgId=${encodeURIComponent(currentOrg.id)}`)
       .then((r) => r.json())
       .then((d) => {
         if (d?.success) {
-          setGoogleCalInfo({
+          const info = {
             oauthConfigured: Boolean(d.oauthConfigured),
             connected: Boolean(d.connected),
             googleEmail: d.googleEmail || null,
             feedUrl: d.feedUrl || '',
-          });
+          };
+          setGoogleCalInfo(info);
+          if (info.oauthConfigured && info.connected) {
+            void fetch('/api/agenda/google', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ orgId: currentOrg.id, action: 'sync_now' }),
+            })
+              .then((sr) => sr.json())
+              .then((sd) => {
+                if (sd?.success && (sd.pushed > 0 || sd.pulled > 0 || sd.canceled > 0)) {
+                  onRefreshAppointments();
+                }
+              })
+              .catch(() => {});
+          }
         }
       })
       .catch(() => {});
@@ -2272,20 +2321,40 @@ export default function AgendaModule({
               </div>
               {googleCalInfo?.oauthConfigured ? (
                 googleCalInfo.connected ? (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await fetch('/api/agenda/google', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ orgId: currentOrg?.id, action: 'disconnect' }),
-                      });
-                      setGoogleCalInfo((prev) => (prev ? { ...prev, connected: false, googleEmail: null } : prev));
-                    }}
-                    style={{ padding: '8px 14px', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.15)', color: '#F87171', border: '1px solid rgba(239, 68, 68, 0.3)', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
-                  >
-                    Desconectar ({googleCalInfo.googleEmail || 'Google'})
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      disabled={googleSyncing}
+                      onClick={() => void handleSyncGoogleNow(false)}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        backgroundColor: 'rgba(16, 185, 129, 0.16)',
+                        color: '#34D399',
+                        border: '1px solid rgba(16, 185, 129, 0.35)',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        cursor: googleSyncing ? 'wait' : 'pointer',
+                      }}
+                    >
+                      {googleSyncing ? 'Sincronizando...' : 'Sincronizar Agora'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch('/api/agenda/google', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ orgId: currentOrg?.id, action: 'disconnect' }),
+                        });
+                        setGoogleCalInfo((prev) => (prev ? { ...prev, connected: false, googleEmail: null } : prev));
+                        setGoogleSyncMsg(null);
+                      }}
+                      style={{ padding: '8px 14px', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.15)', color: '#F87171', border: '1px solid rgba(239, 68, 68, 0.3)', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      Desconectar ({googleCalInfo.googleEmail || 'Google'})
+                    </button>
+                  </div>
                 ) : (
                   <button
                     type="button"
@@ -2310,6 +2379,12 @@ export default function AgendaModule({
                 </span>
               )}
             </div>
+
+            {googleSyncMsg && (
+              <div style={{ marginBottom: '12px', padding: '8px 12px', borderRadius: '8px', backgroundColor: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.25)', color: '#6EE7B7', fontSize: '0.8rem' }}>
+                {googleSyncMsg}
+              </div>
+            )}
 
             {googleCalInfo?.feedUrl && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', backgroundColor: 'var(--bg-surface-elevated)', padding: '12px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>

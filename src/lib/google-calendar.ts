@@ -1,6 +1,27 @@
 import { optionalEnv } from '@/lib/env';
 import { query } from '@/lib/db';
+import { getSchedulerPool } from '@/lib/scheduler-sync';
 import { decryptTenantSecret } from '@/lib/secret-box';
+
+let schedulerLinksTableReady = false;
+
+export async function ensureSchedulerGoogleLinksTable(): Promise<void> {
+  if (schedulerLinksTableReady && process.env.VITEST !== 'true') return;
+  await query(
+    `CREATE TABLE IF NOT EXISTS public.scheduler_google_links (
+       organization_id UUID NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
+       scheduler_agendamento_id INTEGER NOT NULL,
+       google_event_id VARCHAR(255) NOT NULL,
+       last_date VARCHAR(10) NOT NULL,
+       last_time VARCHAR(5) NOT NULL,
+       last_status VARCHAR(32) NOT NULL,
+       updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+       PRIMARY KEY (organization_id, scheduler_agendamento_id)
+     );`,
+    []
+  );
+  schedulerLinksTableReady = true;
+}
 
 export function isGoogleOAuthConfigured(): boolean {
   const clientId = optionalEnv('GOOGLE_CLIENT_ID')?.trim();
@@ -280,7 +301,7 @@ export async function syncOrganizationGoogleCalendar(
   if (!isGoogleOAuthConfigured()) return { pushed: 0, pulled: 0, canceled: 0 };
 
   const orgRes = await query(
-    `SELECT google_calendar_refresh_token_enc, COALESCE(google_calendar_id, 'primary') AS calendar_id
+    `SELECT slug, google_calendar_refresh_token_enc, COALESCE(google_calendar_id, 'primary') AS calendar_id
      FROM public.organizations
      WHERE id = $1::uuid AND google_calendar_refresh_token_enc IS NOT NULL
      LIMIT 1;`,
@@ -290,13 +311,14 @@ export async function syncOrganizationGoogleCalendar(
   const encToken = orgRes.rows[0]?.google_calendar_refresh_token_enc;
   if (!encToken) return { pushed: 0, pulled: 0, canceled: 0 };
 
+  const orgSlug = orgRes.rows[0]?.slug ? String(orgRes.rows[0].slug) : '';
   const refreshToken = decryptTenantSecret(String(encToken));
   const calendarId = String(orgRes.rows[0]?.calendar_id || 'primary');
   let pushed = 0;
   let pulled = 0;
   let canceled = 0;
 
-  // 1. Push de agendamentos ainda não enviados ao Google Calendar
+  // 1A. Push de agendamentos nativos ainda não enviados ao Google Calendar
   const unsynced = await query(
     `SELECT a.id, a.service_name, a.appointment_date::text AS date,
             to_char(a.appointment_time, 'HH24:MI') AS time,
@@ -334,6 +356,144 @@ export async function syncOrganizationGoogleCalendar(
         [created.eventId, row.id, organizationId]
       );
       pushed += 1;
+    }
+  }
+
+  // 1B. Sincronização de agendamentos da Vitrine Pública (alllogic_scheduler)
+  const linkedSchedulerByGoogleId = new Map<
+    string,
+    { schedId: number; lastStatus: string }
+  >();
+  let schedulerPoolRef: ReturnType<typeof getSchedulerPool> | null = null;
+  let schedulerEstabId: number | null = null;
+
+  if (orgSlug && optionalEnv('SCHEDULER_DATABASE_URL')?.trim()) {
+    try {
+      await ensureSchedulerGoogleLinksTable();
+      const existingLinksRes = await query(
+        `SELECT scheduler_agendamento_id, google_event_id, last_date, last_time, last_status
+         FROM public.scheduler_google_links
+         WHERE organization_id = $1::uuid;`,
+        [organizationId]
+      );
+      const linksBySchedId = new Map<
+        number,
+        { googleEventId: string; lastDate: string; lastTime: string; lastStatus: string }
+      >();
+      for (const l of existingLinksRes.rows) {
+        const sid = Number(l.scheduler_agendamento_id);
+        const gid = String(l.google_event_id);
+        const lStatus = String(l.last_status || 'agendado');
+        linksBySchedId.set(sid, {
+          googleEventId: gid,
+          lastDate: String(l.last_date || ''),
+          lastTime: String(l.last_time || ''),
+          lastStatus: lStatus,
+        });
+        linkedSchedulerByGoogleId.set(gid, { schedId: sid, lastStatus: lStatus });
+      }
+
+      schedulerPoolRef = getSchedulerPool();
+      const estabRes = await schedulerPoolRef.query(
+        'SELECT id, nome FROM estabelecimento WHERE slug = $1 LIMIT 1;',
+        [orgSlug]
+      );
+      if (estabRes.rows[0]?.id) {
+        schedulerEstabId = Number(estabRes.rows[0].id);
+        const estabNome = String(estabRes.rows[0]?.nome || orgSlug);
+        const agRes = await schedulerPoolRef.query(
+          `SELECT a.id, a.cliente_nome, a.data::text AS data, a.hora::text AS hora,
+                  LOWER(COALESCE(a.status, 'agendado')) AS status,
+                  COALESCE(a.profissional_nome_snapshot, p.nome, 'Especialista') AS profissional,
+                  COALESCE(string_agg(COALESCE(ags.nome_servico, s.nome), ', '), 'Atendimento') AS servico,
+                  COALESCE(sum(COALESCE(ags.duracao_minutos, s.duracao_minutos, 30)), 30)::int AS duracao
+           FROM agendamento a
+           LEFT JOIN profissional p ON p.id = a.profissional_id
+           LEFT JOIN agendamento_servico ags ON ags.agendamento_id = a.id
+           LEFT JOIN servico s ON s.id = ags.servico_id
+           WHERE a.estabelecimento_id = $1
+             AND a.data >= to_char(CURRENT_DATE - INTERVAL '1 day', 'YYYY-MM-DD')
+           GROUP BY a.id, a.cliente_nome, a.data, a.hora, a.status, a.profissional_nome_snapshot, p.nome
+           ORDER BY a.data ASC, a.hora ASC
+           LIMIT 60;`,
+          [schedulerEstabId]
+        );
+
+        for (const row of agRes.rows) {
+          const schedId = Number(row.id);
+          const dateStr = String(row.data || '').slice(0, 10);
+          const timeStr = String(row.hora || '09:00').slice(0, 5);
+          const statusStr = String(row.status || 'agendado').toLowerCase();
+          const isCanceled = statusStr === 'cancelado' || statusStr === 'canceled';
+          const link = linksBySchedId.get(schedId);
+
+          if (!link && !isCanceled) {
+            const created = await createGoogleCalendarEvent({
+              refreshToken,
+              calendarId,
+              summary: `${row.servico} — ${row.cliente_nome || 'Cliente'}`,
+              description: `Vitrine Agillex Agenda • Profissional: ${row.profissional} (${estabNome})`,
+              date: dateStr,
+              time: timeStr,
+              durationMinutes: Number(row.duracao || 30),
+              location: estabNome,
+            }).catch(() => null);
+
+            if (created?.eventId) {
+              await query(
+                `INSERT INTO public.scheduler_google_links (
+                   organization_id, scheduler_agendamento_id, google_event_id,
+                   last_date, last_time, last_status, updated_at
+                 ) VALUES ($1::uuid, $2, $3, $4, $5, $6, timezone('utc', now()))
+                 ON CONFLICT (organization_id, scheduler_agendamento_id)
+                 DO UPDATE SET google_event_id = EXCLUDED.google_event_id,
+                               last_date = EXCLUDED.last_date,
+                               last_time = EXCLUDED.last_time,
+                               last_status = EXCLUDED.last_status,
+                               updated_at = timezone('utc', now());`,
+                [organizationId, schedId, created.eventId, dateStr, timeStr, statusStr]
+              );
+              linkedSchedulerByGoogleId.set(created.eventId, { schedId, lastStatus: statusStr });
+              pushed += 1;
+            }
+          } else if (link && isCanceled && link.lastStatus !== 'cancelado' && link.lastStatus !== 'canceled') {
+            const deleted = await deleteGoogleCalendarEvent({
+              refreshToken,
+              eventId: link.googleEventId,
+              calendarId,
+            }).catch(() => false);
+            if (deleted) {
+              await query(
+                `UPDATE public.scheduler_google_links
+                 SET last_status = 'cancelado', updated_at = timezone('utc', now())
+                 WHERE organization_id = $1::uuid AND scheduler_agendamento_id = $2;`,
+                [organizationId, schedId]
+              );
+              linkedSchedulerByGoogleId.set(link.googleEventId, { schedId, lastStatus: 'cancelado' });
+              canceled += 1;
+            }
+          } else if (link && !isCanceled && (link.lastDate !== dateStr || link.lastTime !== timeStr)) {
+            const patched = await updateGoogleCalendarEvent({
+              refreshToken,
+              eventId: link.googleEventId,
+              calendarId,
+              date: dateStr,
+              time: timeStr,
+              durationMinutes: Number(row.duracao || 30),
+            }).catch(() => false);
+            if (patched) {
+              await query(
+                `UPDATE public.scheduler_google_links
+                 SET last_date = $1, last_time = $2, last_status = $3, updated_at = timezone('utc', now())
+                 WHERE organization_id = $4::uuid AND scheduler_agendamento_id = $5;`,
+                [dateStr, timeStr, statusStr, organizationId, schedId]
+              );
+            }
+          }
+        }
+      }
+    } catch (schedErr) {
+      console.warn('[GoogleCalendar] Aviso ao sincronizar agendamentos da vitrine:', schedErr);
     }
   }
 
@@ -385,6 +545,7 @@ export async function syncOrganizationGoogleCalendar(
 
     for (const ev of externalEvents) {
       const existing = byGoogleId.get(ev.id);
+      const schedLinked = linkedSchedulerByGoogleId.get(ev.id);
       if (ev.status === 'cancelled') {
         if (existing && existing.status !== 'canceled') {
           await query(
@@ -392,10 +553,28 @@ export async function syncOrganizationGoogleCalendar(
             [existing.id, organizationId]
           );
           canceled += 1;
+        } else if (
+          schedLinked &&
+          schedLinked.lastStatus !== 'cancelado' &&
+          schedLinked.lastStatus !== 'canceled' &&
+          schedulerPoolRef &&
+          schedulerEstabId
+        ) {
+          await schedulerPoolRef.query(
+            `UPDATE agendamento SET status = 'cancelado' WHERE id = $1 AND estabelecimento_id = $2;`,
+            [schedLinked.schedId, schedulerEstabId]
+          );
+          await query(
+            `UPDATE public.scheduler_google_links
+             SET last_status = 'cancelado', updated_at = timezone('utc', now())
+             WHERE organization_id = $1::uuid AND scheduler_agendamento_id = $2;`,
+            [organizationId, schedLinked.schedId]
+          );
+          canceled += 1;
         }
         continue;
       }
-      if (existing || !ev.startIso) continue;
+      if (existing || schedLinked || !ev.startIso) continue;
 
       const sp = toSaoPauloDateTime(ev.startIso);
       if (!sp) continue;

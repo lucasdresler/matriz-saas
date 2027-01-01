@@ -14,9 +14,18 @@ import {
   syncOrganizationGoogleCalendar,
 } from '@/lib/google-calendar';
 
-export function signGoogleOAuthState(organizationId: string, userId: string): string {
+export function signGoogleOAuthState(
+  organizationId: string,
+  userId: string,
+  organizationSlug?: string
+): string {
   const payload = Buffer.from(
-    JSON.stringify({ organizationId, userId, ts: Date.now() })
+    JSON.stringify({
+      organizationId,
+      userId,
+      organizationSlug: organizationSlug || undefined,
+      ts: Date.now(),
+    })
   ).toString('base64url');
   const sig = crypto
     .createHmac('sha256', requireEnv('AUTH_SECRET'))
@@ -27,7 +36,7 @@ export function signGoogleOAuthState(organizationId: string, userId: string): st
 
 export function verifyGoogleOAuthState(
   state: string
-): { organizationId: string; userId: string } | null {
+): { organizationId: string; userId: string; organizationSlug?: string } | null {
   try {
     const [payload, sig] = state.split('.');
     if (!payload || !sig) return null;
@@ -41,7 +50,13 @@ export function verifyGoogleOAuthState(
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!parsed?.organizationId || !parsed?.userId) return null;
     if (Date.now() - Number(parsed.ts || 0) > 15 * 60_000) return null;
-    return { organizationId: String(parsed.organizationId), userId: String(parsed.userId) };
+    const rawSlug = typeof parsed.organizationSlug === 'string' ? parsed.organizationSlug.trim() : '';
+    const safeSlug = /^[a-z0-9-]+$/i.test(rawSlug) ? rawSlug : undefined;
+    return {
+      organizationId: String(parsed.organizationId),
+      userId: String(parsed.userId),
+      organizationSlug: safeSlug,
+    };
   } catch {
     return null;
   }
@@ -123,7 +138,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, ...summary });
     }
 
-    const state = signGoogleOAuthState(org.organizationId, session.userId);
+    const state = signGoogleOAuthState(org.organizationId, session.userId, org.organizationSlug);
     const authUrl = buildGoogleCalendarAuthUrl(state);
     return NextResponse.json({ success: true, authUrl });
   } catch (error: unknown) {

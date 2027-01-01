@@ -6,6 +6,11 @@ vi.mock('@/lib/db', () => ({
   query: vi.fn(),
 }));
 
+const mockSchedulerQuery = vi.fn();
+vi.mock('@/lib/scheduler-sync', () => ({
+  getSchedulerPool: () => ({ query: mockSchedulerQuery }),
+}));
+
 import { query } from '@/lib/db';
 import { encryptTenantSecret } from '@/lib/secret-box';
 import {
@@ -205,5 +210,78 @@ describe('google-calendar.ts — sincronização bidirecional push/pull/update/d
     });
     expect(events).toHaveLength(2);
     expect(events[1].startIso).toBe('2027-01-07T09:00:00-03:00');
+  });
+
+  it('syncOrganizationGoogleCalendar sincroniza agendamentos da Vitrine Pública (alllogic_scheduler) via scheduler_google_links', async () => {
+    const prevSchedUrl = process.env.SCHEDULER_DATABASE_URL;
+    process.env.SCHEDULER_DATABASE_URL = 'postgresql://mock:mock@localhost:5432/scheduler';
+    mockQuery.mockReset();
+    mockSchedulerQuery.mockReset();
+    const enc = encryptTenantSecret('rtk_org');
+    try {
+      mockQuery
+        // SELECT org + slug
+        .mockResolvedValueOnce({
+          rows: [{ slug: 'alllogic', google_calendar_refresh_token_enc: enc, calendar_id: 'primary' }],
+        })
+        // SELECT unsynced appointments (vazio)
+        .mockResolvedValueOnce({ rows: [] })
+        // CREATE TABLE scheduler_google_links
+        .mockResolvedValueOnce({ rows: [] })
+        // SELECT existing scheduler_google_links
+        .mockResolvedValueOnce({ rows: [] })
+        // INSERT scheduler_google_links para agendamento id=30
+        .mockResolvedValueOnce({ rows: [] })
+        // SELECT existing appointments (Step 2)
+        .mockResolvedValueOnce({ rows: [] });
+
+      mockSchedulerQuery
+        // SELECT estabelecimento
+        .mockResolvedValueOnce({ rows: [{ id: 2, nome: 'AllLogic Online' }] })
+        // SELECT agendamentos vitrine
+        .mockResolvedValueOnce({
+          rows: [{
+            id: 30,
+            cliente_nome: 'Maria Teste',
+            data: '2027-01-04',
+            hora: '09:00',
+            status: 'agendado',
+            profissional: 'Dr. Lucas',
+            servico: 'Consultoria IA',
+            duracao: 45,
+          }],
+        });
+
+      const fetchMock = vi
+        .fn()
+        // push refresh token
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'atk' }) })
+        // push POST event
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'gev_sched_30' }) })
+        // pull refresh token
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'atk' }) })
+        // pull GET events (retorna o próprio evento recém-criado para confirmar que não duplica)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            items: [
+              {
+                id: 'gev_sched_30',
+                summary: 'Consultoria IA — Maria Teste',
+                status: 'confirmed',
+                start: { dateTime: '2027-01-04T09:00:00-03:00' },
+                end: { dateTime: '2027-01-04T09:45:00-03:00' },
+              },
+            ],
+          }),
+        });
+      globalThis.fetch = fetchMock as any;
+
+      const summary = await syncOrganizationGoogleCalendar('org-1');
+      expect(summary).toEqual({ pushed: 1, pulled: 0, canceled: 0 });
+    } finally {
+      if (prevSchedUrl === undefined) delete process.env.SCHEDULER_DATABASE_URL;
+      else process.env.SCHEDULER_DATABASE_URL = prevSchedUrl;
+    }
   });
 });

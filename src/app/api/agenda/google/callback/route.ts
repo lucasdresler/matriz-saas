@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { verifyGoogleOAuthState } from '@/app/api/agenda/google/route';
-import { exchangeGoogleAuthCode } from '@/lib/google-calendar';
+import { exchangeGoogleAuthCode, syncOrganizationGoogleCalendar } from '@/lib/google-calendar';
 import { encryptTenantSecret } from '@/lib/secret-box';
 import { optionalEnv } from '@/lib/env';
 
@@ -19,6 +19,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(`${appBase}/?tab=agenda&google=invalid_state`);
   }
 
+  const targetBase = parsed.organizationSlug ? `${appBase}/${parsed.organizationSlug}` : `${appBase}/`;
+
   try {
     const tokens = await exchangeGoogleAuthCode(code);
     if (tokens.refreshToken) {
@@ -32,6 +34,9 @@ export async function GET(req: NextRequest) {
          WHERE id = $3::uuid;`,
         [encrypted, tokens.email || null, parsed.organizationId]
       );
+      await syncOrganizationGoogleCalendar(parsed.organizationId).catch((syncErr) => {
+        console.warn('[Agenda Google Callback] Aviso na sincronização inicial:', syncErr);
+      });
     } else if (tokens.email) {
       await query(
         `UPDATE public.organizations SET google_calendar_email = $1, updated_at = NOW() WHERE id = $2::uuid;`,
@@ -39,9 +44,9 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    return NextResponse.redirect(`${appBase}/?tab=agenda&google=connected`);
+    return NextResponse.redirect(`${targetBase}?tab=agenda&google=connected`);
   } catch (err) {
     console.error('[Agenda Google Callback]', err);
-    return NextResponse.redirect(`${appBase}/?tab=agenda&google=error`);
+    return NextResponse.redirect(`${targetBase}?tab=agenda&google=error`);
   }
 }
